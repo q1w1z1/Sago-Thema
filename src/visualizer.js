@@ -290,13 +290,21 @@ Sago.Visualizer = (() => {
         const pollOnce = async () => {
             if (!enabled || isPageHidden || httpPollInFlight) return;
             httpPollInFlight = true;
+            let ac = null;
+            let tGuard = 0;
             try {
                 let data = null;
                 if (useCosmos) {
-                    const res = await cosmos.get(url);
+                    const req = cosmos.get(url);
+                    const timeout = new Promise((_, rej) => { tGuard = setTimeout(() => rej(new Error("timeout")), 1200); });
+                    const res = await Promise.race([req, timeout]);
                     data = res?.body ?? res;
                 } else {
-                    const res = await fetch(url, { cache: "no-store" });
+                    if (typeof AbortController === "function") {
+                        ac = new AbortController();
+                        tGuard = setTimeout(() => { try { ac.abort(); } catch (e) {} }, 1200);
+                    }
+                    const res = await fetch(url, ac ? { cache: "no-store", signal: ac.signal } : { cache: "no-store" });
                     if (res.ok) data = await res.json();
                 }
                 if (ingestBridgePayload(data)) {
@@ -311,13 +319,14 @@ Sago.Visualizer = (() => {
             } catch (e) {
                 failCount++;
             } finally {
+                if (tGuard) clearTimeout(tGuard);
                 httpPollInFlight = false;
             }
 
             if (failCount >= 3) {
                 teardownBridge();
                 bridgeAttemptIdx++;
-                scheduleBridgeRetry(1400);
+                scheduleBridgeRetry(900);
             }
         };
 
@@ -1244,7 +1253,16 @@ Sago.Visualizer = (() => {
             const posSec = (Spicetify.Player.getProgress?.() || 0) / 1000;
 
             let frame = null;
-            const wsFresh = wsConnected && (now - wsLastPacketAt < 650);
+            const wsFresh = wsConnected && (now - wsLastPacketAt < 900);
+
+            // Watchdog: recover automatically from half-open/zombie sockets or missed retries
+            if (wsConnected && (now - wsLastPacketAt > 2600)) {
+                teardownBridge();
+                bridgeAttemptIdx = 0;
+                scheduleBridgeRetry(250);
+            } else if (!ws && !sse && !httpPollTimer && !bridgeRetryTimer) {
+                scheduleBridgeRetry(400);
+            }
 
             if (wsFresh) {
                 setSyncSource("wasapi");
@@ -1423,6 +1441,7 @@ Sago.Visualizer = (() => {
         if (fsCanvas) fsCanvas.classList.toggle("hidden", !enabled);
         if (enabled) {
             resizeAll();
+            bridgeAttemptIdx = 0;
             connectWsBridge();
             lastFrameTime = 0;
             if (!rafId) rafId = requestAnimationFrame(drawFrame);
@@ -1482,6 +1501,11 @@ Sago.Visualizer = (() => {
                 wsLive.snare = 0;
                 wsLive.piano = 0;
                 wsLive.drop = 0;
+                if (enabled && (!wsConnected || (performance.now() - wsLastPacketAt > 1500))) {
+                    teardownBridge();
+                    bridgeAttemptIdx = 0;
+                    connectWsBridge();
+                }
             }
         });
 
