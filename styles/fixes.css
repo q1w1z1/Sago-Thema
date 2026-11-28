@@ -1,0 +1,241 @@
+.Root__now-playing-bar *,
+.Root__right-sidebar * {
+    -webkit-mask-image: none !important;
+    mask-image: none !important;
+    will-change: auto !important;
+}
+
+.Root__right-sidebar {
+    --text-base: #d9d9dc !important;
+    --text-subdued: #8e8e96 !important;
+}
+
+[data-testid="now-playing-widget"] a,
+[data-testid="context-item-info-title"],
+[data-testid="context-item-info-title"] a,
+.main-trackInfo-name,
+.main-trackInfo-name a,
+.main-nowPlayingWidget-trackInfo a,
+.Root__right-sidebar header a,
+.Root__right-sidebar header span {
+    color: #d9d9dc !important;
+    opacity: 1 !important;
+}
+
+[data-testid="context-item-info-subtitles"],
+[data-testid="context-item-info-subtitles"] a,
+.main-trackInfo-artists,
+.main-trackInfo-artists a {
+    color: #8e8e96 !important;
+    opacity: 1 !important;
+}
+
+/* Keep only Play/Pause and primary pill buttons in soft light silver (never alert/modal containers) */
+[data-testid="control-button-playpause"],
+button.encore-inverted-light-set,
+button > span.encore-inverted-light-set,
+a.encore-inverted-light-set,
+a > span.encore-inverted-light-set,
+[data-encore-id="buttonPrimary"].encore-inverted-light-set,
+[data-encore-id="buttonPrimary"] .encore-inverted-light-set {
+    --background-base: #d4d4dc !important;
+    --background-highlight: #e6e6ec !important;
+    --text-base: #0b0b0d !important;
+    --essential-base: #0b0b0d !important;
+    background-color: #d4d4dc !important;
+    color: #0b0b0d !important;
+    box-shadow: var(--sago-glow) !important;
+}
+
+[data-testid="control-button-playpause"] svg,
+button.encore-inverted-light-set svg,
+button.encore-inverted-light-set span,
+button > span.encore-inverted-light-set svg,
+a.encore-inverted-light-set svg,
+[data-encore-id="buttonPrimary"].encore-inverted-light-set svg,
+[data-encore-id="buttonPrimary"] .encore-inverted-light-set svg {
+    fill: #0b0b0d !important;
+    color: #0b0b0d !important;
+}
+
+/* Restyle modals, dialogs, snackbars/toasts, popovers, and light Encore surfaces into Sago dark glass */
+.encore-light-theme,
+.encore-inverted-set,
+div.encore-inverted-light-set,
+section.encore-inverted-light-set,
+aside.encore-inverted-light-set,
+.encore-announcement-set,
+.encore-announcement-subdued-set,
+.encore-warning-set,
+.encore-warning-subdued-set,
+.encore-negative-set,
+.encore-negative-subdued-set,
+.encore-positive-set,
+.encore-positive-subdued-set,
+.GenericModal,
+.main-confirmDialog-container,
+[role="dialog"],
+[role="alertdialog"],
+[data-encore-id="dialog"],
+[data-encore-id="popover"],
+[data-encore-id="banner"],
+[data-encore-id="snackbar"],
+[role="alert"],
+[role="status"],
+.notistack-Snackbar,
+.notistack-Snackbar > div,
+.main-contextMenu-menu,
+#context-menu ul,
+[data-encore-id="tooltip"],
+[role="tooltip"],
+.tippy-box {
+    --background-base: rgba(16, 16, 20, 0.94) !important;
+    --background-highlight: rgba(28, 28, 34, 0.96) !important;
+    --background-press: rgba(38, 38, 46, 0.98) !important;
+    --background-elevated-base: rgba(16, 16, 20, 0.95) !important;
+    --background-elevated-highlight: rgba(28, 28, 34, 0.97) !important;
+    --text-base: #d9d9dc !important;
+    --text-subdued: #9696a0 !important;
+    --essential-base: #d9d9dc !important;
+    --essential-subdued: #8e8e96 !important;
+    --decorative-subdued: rgba(255, 255, 255, 0.10) !important;
+    color: #d9d9dc !important;
+}
+
+.GenericModal,
+.main-confirmDialog-container,
+[role="dialog"]:not(#sago-fs-overlay),
+[role="alertdialog"],
+[data-encore-id="dialog"],
+[data-encore-id="popover"],
+[data-encore-id="banner"],
+[data-encore-id="snackbar"],
+.notistack-Snackbar,
+.notistack-Snackbar > div,
+div.encore-inverted-light-set,
+section.encore-inverted-light-set,
+.encore-announcement-set,
+.encore-announcement-subdued-set,
+.encore-warning-set,
+.encore-warning-subdued-set,
+.encore-negative-set,
+.encore-negative-subdued-set,
+.encore-positive-set,
+.encore-positive-subdued-set,
+.main-contextMenu-menu,
+[data-encore-id="tooltip"],
+[role="tooltip"],
+.tippy-box {
+    background: rgba(15, 15, 19, 0.94) !important;
+    background-color: rgba(15, 15, 19, 0.94) !important;
+    border: 1px solid rgba(255, 255, 255, 0.09) !important;
+    box-shadow: 0 18px 46px rgba(0, 0, 0, 0.72) !important;
+    backdrop-filter: blur(16px) !important;
+    -webkit-backdrop-filter: blur(16px) !important;
+}
+
+/* Subtle semantic border tints for alerts, warnings, and announcements */
+.encore-negative-set,
+.encore-negative-subdued-set {
+    border-color: rgba(180, 72, 72, 0.42) !important;
+}
+
+.encore-warning-set,
+.encore-warning-subdued-set {
+    border-color: rgba(196, 160, 88, 0.38) !important;
+}
+
+.encore-announcement-set,
+.encore-announcement-subdued-set,
+.encore-positive-set,
+.encore-positive-subdued-set,
+[data-encore-id="snackbar"],
+.notistack-Snackbar > div {
+    border-color: rgba(var(--sago-accent-rgb), 0.36) !important;
+}
+
+.GenericModal__overlay,
+.main-genericModal-overlay {
+    background-color: rgba(5, 5, 7, 0.72) !important;
+    backdrop-filter: blur(6px) !important;
+    -webkit-backdrop-filter: blur(6px) !important;
+}
+
+/* Preserve readable light text inside dialogs, modals, and snackbars */
+[role="dialog"] p,
+[role="dialog"] h1,
+[role="dialog"] h2,
+[role="dialog"] h3,
+[role="dialog"] span:not(.encore-inverted-light-set):not(.encore-bright-accent-set),
+[role="alert"] span:not(.encore-inverted-light-set):not(.encore-bright-accent-set),
+[role="status"] span:not(.encore-inverted-light-set):not(.encore-bright-accent-set),
+div.encore-inverted-light-set p,
+div.encore-inverted-light-set h1,
+div.encore-inverted-light-set h2,
+div.encore-inverted-light-set h3,
+div.encore-inverted-light-set a,
+.GenericModal p,
+.GenericModal h1,
+.GenericModal h2,
+.GenericModal h3,
+.notistack-Snackbar,
+.notistack-Snackbar span {
+    color: #d9d9dc !important;
+}
+
+/* Keep text and icons dark inside primary light/accent buttons nested in modals */
+[data-testid="control-button-playpause"] *,
+button.encore-inverted-light-set *,
+button > span.encore-inverted-light-set *,
+a.encore-inverted-light-set *,
+a > span.encore-inverted-light-set *,
+[data-encore-id="buttonPrimary"].encore-inverted-light-set *,
+[data-encore-id="buttonPrimary"] .encore-inverted-light-set *,
+.encore-bright-accent-set * {
+    color: #0b0b0d !important;
+    fill: #0b0b0d !important;
+}
+
+.encore-bright-accent-set {
+    --background-base: var(--sago-accent) !important;
+    --background-highlight: var(--sago-accent) !important;
+    --text-base: #0b0b0d !important;
+    --essential-base: #0b0b0d !important;
+    background-color: var(--sago-accent) !important;
+    color: #0b0b0d !important;
+    box-shadow: var(--sago-glow) !important;
+}
+
+.encore-bright-accent-set span,
+.encore-bright-accent-set svg {
+    color: #0b0b0d !important;
+    fill: #0b0b0d !important;
+}
+
+.Root__globalNav button,
+.main-topBar-button,
+.player-controls__buttons button:not([data-testid="control-button-playpause"]),
+.main-nowPlayingBar-extraControls button {
+    color: rgba(217, 217, 220, 0.78) !important;
+    transition: color 0.25s ease !important;
+}
+
+.Root__globalNav button:hover,
+.main-topBar-button:hover,
+.player-controls__buttons button:not([data-testid="control-button-playpause"]):hover,
+.main-nowPlayingBar-extraControls button:hover {
+    color: #d9d9dc !important;
+}
+
+button[role="checkbox"][aria-checked="true"] > span,
+.ChipInnerComponent-selected {
+    background-color: var(--sago-accent) !important;
+    color: #0b0b0d !important;
+    box-shadow: var(--sago-glow) !important;
+}
+
+.playback-bar__progress-time-elapsed,
+[data-testid="progress-bar"] [data-testid="progress-bar-background"] > div > div {
+    background-color: var(--sago-accent) !important;
+    box-shadow: var(--sago-glow) !important;
+}

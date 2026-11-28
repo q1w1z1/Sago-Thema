@@ -1,0 +1,159 @@
+:root,
+.encore-dark-theme,
+.encore-dark-theme .encore-base-set,
+.encore-dark-theme .encore-app-frame-set,
+.encore-dark-theme .encore-over-media-set,
+.encore-dark-theme .encore-inverted-dark-set,
+.encore-light-theme,
+.encore-light-theme .encore-base-set {
+    --sago-bg: #0b0b0d;
+    --sago-bg-mid: #111114;
+    --sago-bg-deep: #070708;
+    --sago-glass-bg: rgba(13, 13, 16, 0.54);
+    --sago-glass-border: rgba(255, 255, 255, 0.06);
+    --sago-card-bg: rgba(255, 255, 255, 0.028);
+    --sago-card-hover: rgba(var(--sago-accent-rgb), 0.11);
+    --sago-accent: #7d7d88;
+    --sago-accent-rgb: 125, 125, 136;
+    --sago-tint-rgb: 96, 96, 108;
+    --sago-glow: 0 0 10px rgba(var(--sago-accent-rgb), 0.18);
+    --sago-blur: 14px;
+
+    --spice-text: #d9d9dc !important;
+    --spice-subtext: #8e8e96 !important;
+    --spice-main: #0b0b0d !important;
+    --spice-sidebar: transparent !important;
+    --spice-player: transparent !important;
+    --spice-card: rgba(20, 20, 23, 0.72) !important;
+    --spice-button: var(--sago-accent) !important;
+    --spice-button-active: var(--sago-accent) !important;
+    --spice-selected-row: var(--sago-accent) !important;
+
+    --text-base: #d9d9dc !important;
+    --text-subdued: #8e8e96 !important;
+    --background-base: #0b0b0d !important;
+    --background-highlight: rgba(255, 255, 255, 0.055) !important;
+    --background-press: rgba(255, 255, 255, 0.09) !important;
+    --background-elevated-base: rgba(16, 16, 19, 0.9) !important;
+    --background-elevated-highlight: rgba(26, 26, 30, 0.94) !important;
+    --essential-bright-accent: var(--sago-accent) !important;
+    --text-bright-accent: var(--sago-accent) !important;
+}
+
+@keyframes sagoMist {
+    0%, 100% { background-position: 0% 40%, 100% 60%, center; }
+    50% { background-position: 14% 52%, 86% 46%, center; }
+}
+
+.Root__top-container {
+    position: relative !important;
+    isolation: isolate !important;
+    background-color: var(--sago-bg) !important;
+    background-image:
+        radial-gradient(ellipse at 18% 12%, rgba(var(--sago-tint-rgb), 0.24), transparent 58%),
+        radial-gradient(ellipse at 82% 88%, rgba(var(--sago-tint-rgb), 0.17), transparent 62%),
+        linear-gradient(155deg, var(--sago-bg) 0%, var(--sago-bg-mid) 52%, var(--sago-bg-deep) 100%);
+    background-size: 400% 400%, 400% 400%, 100% 100% !important;
+    animation: sagoMist 38s ease-in-out infinite !important;
+    gap: 8px !important;
+    padding: 8px !important;
+}
+
+.Root__nav-bar,
+.Root__main-view,
+.Root__right-sidebar,
+.Root__now-playing-bar {
+    position: relative !important;
+    isolation: isolate !important;
+    background: transparent !important;
+    border: 1px solid var(--sago-glass-border) !important;
+    border-radius: 12px !important;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45) !important;
+    transition: opacity 0.85s cubic-bezier(0.22, 1, 0.36, 1),
+                transform 0.95s cubic-bezier(0.22, 1, 0.36, 1),
+                border-color 0.85s ease !important;
+}
+
+.Root__nav-bar::before,
+.Root__main-view::before,
+.Root__right-sidebar::before,
+.Root__now-playing-bar::before {
+    content: "" !important;
+    position: absolute !important;
+    inset: 0 !important;
+    z-index: -1 !important;
+    border-radius: inherit !important;
+    background: var(--sago-glass-bg) !important;
+    backdrop-filter: blur(var(--sago-blur)) !important;
+    -webkit-backdrop-filter: blur(var(--sago-blur)) !important;
+    pointer-events: none !important;
+    transition: opacity 0.75s cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+
+.Root__top-container.sago-intro-active .Root__nav-bar,
+.Root__top-container.sago-intro-active .Root__main-view,
+.Root__top-container.sago-intro-active .Root__right-sidebar,
+.Root__top-container.sago-intro-active .Root__now-playing-bar {
+    opacity: 0.16 !important;
+    transform: scale(0.988) !important;
+    border-color: rgba(255, 255, 255, 0.02) !important;
+}
+
+.Root__top-container.sago-intro-active .Root__nav-bar::before,
+.Root__top-container.sago-intro-active .Root__main-view::before,
+.Root__top-container.sago-intro-active .Root__right-sidebar::before,
+.Root__top-container.sago-intro-active .Root__now-playing-bar::before {
+    opacity: 0 !important;
+}
+
+.Root__globalNav,
+.main-yourLibraryX-entryPoints,
+.main-yourLibraryX-libraryContainer,
+.main-view-container,
+.main-view-container__scroll-node-child,
+.under-main-view,
+.main-home-homeHeader,
+.main-entityHeader-backgroundColor,
+.main-actionBarBackground-background,
+aside[aria-label] > div,
+.Root__right-sidebar > div,
+.Root__right-sidebar aside,
+.Root__right-sidebar [data-testid="NPV_Panel_OpenDiv"],
+.Root__right-sidebar [data-testid="NPV_Panel_OpenDiv"] > div,
+.Root__right-sidebar [data-testid="NPV_Panel_OpenDiv"] > div > div,
+.Root__right-sidebar .os-host,
+.Root__right-sidebar .os-padding,
+.Root__right-sidebar .os-viewport,
+.Root__right-sidebar .os-content,
+.main-nowPlayingView-content,
+.main-nowPlayingView-gradient,
+.main-nowPlayingView-nowPlayingWidget,
+.main-buddyFeed-container,
+.main-queue-queue {
+    --background-base: transparent !important;
+    --spice-main: transparent !important;
+    --spice-sidebar: transparent !important;
+    background: transparent !important;
+    background-color: transparent !important;
+    background-image: none !important;
+}
+
+.main-card-card,
+.view-homeShortcutsGrid-shortcut,
+[data-testid="NPV_Panel_OpenDiv"] section {
+    background: var(--sago-card-bg) !important;
+    border: 1px solid rgba(255, 255, 255, 0.045) !important;
+    border-radius: 10px !important;
+    transition: background 0.35s ease, border-color 0.35s ease !important;
+}
+
+.main-card-card:hover,
+.view-homeShortcutsGrid-shortcut:hover {
+    background: var(--sago-card-hover) !important;
+    border-color: rgba(var(--sago-accent-rgb), 0.28) !important;
+}
+
+::-webkit-scrollbar { width: 5px !important; height: 5px !important; }
+::-webkit-scrollbar-track { background: transparent !important; }
+::-webkit-scrollbar-thumb { background: rgba(var(--sago-accent-rgb), 0.28) !important; border-radius: 999px !important; }
+::-webkit-scrollbar-thumb:hover { background: rgba(var(--sago-accent-rgb), 0.5) !important; }

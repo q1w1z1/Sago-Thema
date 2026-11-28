@@ -1,0 +1,15 @@
+#sago-visualizer {
+    position: absolute !important;
+    inset: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    z-index: 0 !important;
+    pointer-events: none !important;
+    user-select: none !important;
+    opacity: 1 !important;
+    transition: opacity 0.8s ease !important;
+}
+
+#sago-visualizer.hidden {
+    opacity: 0 !important;
+}

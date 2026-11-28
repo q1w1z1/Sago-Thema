@@ -1,0 +1,10 @@
+# Logs & temporary files
+*.log
+sync-debug.log
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editor / IDE
+.vscode/
+.idea/

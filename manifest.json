@@ -1,0 +1,30 @@
+[
+  {
+    "name": "Sago UI",
+    "description": "Dark, misty, minimal glassmorphism Spicetify theme with an album-adaptive muted palette, real-time audio-synced shockwave/ember explosions, cinematic track-change intro, and Alt+F 3D focus mode.",
+    "preview": "assets/preview.png",
+    "readme": "README.md",
+    "usercss": "user.css",
+    "schemes": "color.ini",
+    "include": [
+      "https://raw.githubusercontent.com/q1w1z1/Sago-Thema/main/theme.js"
+    ],
+    "branch": "main",
+    "authors": [
+      {
+        "name": "q1w1z1",
+        "url": "https://github.com/q1w1z1"
+      }
+    ],
+    "tags": [
+      "dark",
+      "minimal",
+      "glassmorphism",
+      "grey",
+      "melancholic",
+      "visualizer",
+      "fullscreen",
+      "lyrics"
+    ]
+  }
+]

@@ -1,0 +1,439 @@
+#sago-intro {
+    position: fixed;
+    inset: 0;
+    z-index: 10500;
+    pointer-events: none;
+    user-select: none;
+    overflow: hidden;
+    contain: layout style paint;
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.85s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.85s ease;
+}
+
+#sago-intro.active {
+    opacity: 1;
+    visibility: visible;
+}
+
+#sago-intro.leaving {
+    opacity: 0;
+    visibility: visible;
+}
+
+#sago-intro-bg {
+    position: absolute;
+    inset: -5%;
+    background-size: cover;
+    background-position: center;
+    filter: saturate(0.28) brightness(0.36) contrast(1.08);
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(1.10);
+    will-change: transform, opacity;
+    transition: opacity 1s cubic-bezier(0.22, 1, 0.36, 1),
+                transform 4.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+#sago-intro.active #sago-intro-bg {
+    opacity: 0.90;
+    transform: translate3d(0, 0, 0) scale(1.02);
+}
+
+#sago-intro.leaving #sago-intro-bg {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(1.06);
+}
+
+#sago-intro-flare {
+    position: absolute;
+    inset: -15%;
+    z-index: 1;
+    background:
+        radial-gradient(ellipse 44% 26% at 34% 48%, rgba(var(--sago-accent-rgb), 0.28) 0%, rgba(var(--sago-accent-rgb), 0.08) 42%, transparent 72%),
+        radial-gradient(ellipse 36% 18% at 52% 46%, rgba(228, 228, 234, 0.14) 0%, transparent 68%);
+    opacity: 0;
+    transform: translate3d(-18%, 0, 0) scale(0.96);
+    will-change: transform, opacity;
+}
+
+#sago-intro.play #sago-intro-flare {
+    animation: sagoFlareSweep 3.8s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes sagoFlareSweep {
+    0% {
+        opacity: 0;
+        transform: translate3d(-18%, 1%, 0) scale(0.94);
+    }
+    24% {
+        opacity: 0.9;
+        transform: translate3d(-2%, 0%, 0) scale(1.03);
+    }
+    66% {
+        opacity: 0.42;
+        transform: translate3d(10%, -1%, 0) scale(1.06);
+    }
+    100% {
+        opacity: 0;
+        transform: translate3d(20%, -1%, 0) scale(1.08);
+    }
+}
+
+#sago-intro-vignette {
+    position: absolute;
+    inset: 0;
+    background:
+        radial-gradient(ellipse at center, rgba(7, 7, 9, 0.24) 0%, rgba(7, 7, 9, 0.78) 72%, rgba(5, 5, 7, 0.94) 100%),
+        linear-gradient(to top, rgba(7, 7, 9, 0.92) 0%, rgba(7, 7, 9, 0) 42%),
+        linear-gradient(to bottom, rgba(7, 7, 9, 0.72) 0%, rgba(7, 7, 9, 0) 28%);
+    z-index: 2;
+}
+
+#sago-intro-kinetic {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    width: 100vmax;
+    height: 100vmax;
+    margin-top: -50vmax;
+    margin-left: -50vmax;
+    display: grid;
+    align-content: center;
+    justify-content: center;
+    text-align: center;
+    z-index: 3;
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+    opacity: 0;
+    will-change: transform, opacity;
+}
+
+#sago-intro.play #sago-intro-kinetic {
+    animation: sagoKineticSpin 4.1s cubic-bezier(0.76, 0, 0.24, 1) forwards;
+}
+
+@keyframes sagoKineticSpin {
+    0% {
+        opacity: 0;
+        transform: translate3d(0, 0, 0) scale(0.96) rotate(0deg);
+    }
+    20% {
+        opacity: 1;
+    }
+    70% {
+        opacity: 0.85;
+        transform: translate3d(0, 0, 0) scale(1.52) rotate(-72deg);
+    }
+    100% {
+        opacity: 0;
+        transform: translate3d(0, 0, 0) scale(1.72) rotate(-84deg);
+    }
+}
+
+.sago-kinetic-line {
+    white-space: nowrap;
+    font-family: system-ui, -apple-system, "Segoe UI", "Inter", "Ubuntu", "Helvetica Neue", Arial, sans-serif;
+    font-size: clamp(4.8rem, 13vh, 11rem);
+    line-height: 0.86;
+    font-weight: 800;
+    letter-spacing: -0.025em;
+    text-transform: uppercase;
+    color: rgba(217, 217, 220, 0.08);
+    will-change: transform, opacity;
+}
+
+#sago-intro.play .sago-kinetic-line.odd {
+    animation: sagoKineticOdd 4s cubic-bezier(0.76, 0, 0.24, 1) var(--line-delay, 0s) forwards;
+}
+
+#sago-intro.play .sago-kinetic-line.even {
+    animation: sagoKineticEven 4s cubic-bezier(0.76, 0, 0.24, 1) var(--line-delay, 0s) forwards;
+}
+
+@keyframes sagoKineticOdd {
+    0% {
+        opacity: 0.02;
+        transform: translate3d(0%, 0, 0);
+    }
+    34% {
+        opacity: 0.13;
+        transform: translate3d(10%, 0, 0);
+    }
+    100% {
+        opacity: 0;
+        transform: translate3d(-75%, 0, 0);
+    }
+}
+
+@keyframes sagoKineticEven {
+    0% {
+        opacity: 0.02;
+        transform: translate3d(0%, 0, 0);
+    }
+    34% {
+        opacity: 0.13;
+        transform: translate3d(-10%, 0, 0);
+    }
+    100% {
+        opacity: 0;
+        transform: translate3d(75%, 0, 0);
+    }
+}
+
+#sago-intro-micro {
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+}
+
+.sago-micro-item {
+    position: absolute;
+    font-family: system-ui, -apple-system, "Segoe UI", "Inter", "Ubuntu", "Helvetica Neue", Arial, sans-serif;
+    font-size: 10.5px;
+    font-weight: 500;
+    letter-spacing: 0.24em;
+    text-transform: uppercase;
+    color: rgba(217, 217, 220, 0.54);
+    white-space: nowrap;
+    max-width: 28vw;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    padding-bottom: 4px;
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+    transition: opacity 0.7s ease, transform 0.8s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+#sago-intro.active .sago-micro-item {
+    opacity: 0.68;
+    transform: translate3d(0, 0, 0);
+}
+
+#sago-intro.leaving .sago-micro-item {
+    opacity: 0;
+    transform: translate3d(0, -4px, 0);
+}
+
+.sago-micro-item::after {
+    content: "";
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    height: 1px;
+    background: linear-gradient(to right, var(--sago-accent), rgba(217, 217, 220, 0.15));
+    opacity: 0.75;
+    transform-origin: left center;
+    transform: scaleX(0);
+    transition: transform 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sago-micro-item.sweep-in::after {
+    transform-origin: left center;
+    transform: scaleX(1);
+}
+
+.sago-micro-item.sweep-out::after {
+    transform-origin: right center;
+    transform: scaleX(0);
+}
+
+#sago-intro-stage {
+    position: relative;
+    z-index: 6;
+    width: 100%;
+    height: 100%;
+    padding: 0 7vw;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4.5vw;
+}
+
+#sago-intro-cover-wrap {
+    position: relative;
+    flex-shrink: 0;
+    width: clamp(195px, 29vh, 310px);
+    height: clamp(195px, 29vh, 310px);
+    border-radius: 16px;
+    overflow: hidden;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow: 0 28px 72px rgba(0, 0, 0, 0.8), 0 0 36px rgba(var(--sago-accent-rgb), 0.24);
+    opacity: 0;
+    transform: translate3d(-22px, 10px, 0) scale(0.93);
+    will-change: transform, opacity;
+    transition: opacity 0.85s cubic-bezier(0.22, 1, 0.36, 1),
+                transform 1.1s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+#sago-intro.play #sago-intro-cover-wrap {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+}
+
+#sago-intro.leaving #sago-intro-cover-wrap {
+    opacity: 0;
+    transform: translate3d(14px, -8px, 0) scale(0.97);
+}
+
+#sago-intro-cover {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+    filter: contrast(1.04) saturate(0.84);
+}
+
+#sago-intro-cover-wrap::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(135deg, rgba(255, 255, 255, 0.12) 0%, transparent 42%, rgba(0, 0, 0, 0.34) 100%);
+    pointer-events: none;
+}
+
+#sago-intro-text {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    max-width: min(60vw, 800px);
+    min-width: 0;
+}
+
+#sago-intro-kicker {
+    font-family: system-ui, -apple-system, "Segoe UI", "Inter", "Ubuntu", "Helvetica Neue", Arial, sans-serif;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.38em;
+    text-transform: uppercase;
+    color: var(--sago-accent);
+    margin-bottom: 14px;
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+    transition: opacity 0.65s ease 0.08s, transform 0.75s cubic-bezier(0.22, 1, 0.36, 1) 0.08s;
+}
+
+#sago-intro.play #sago-intro-kicker {
+    opacity: 0.94;
+    transform: translate3d(0, 0, 0);
+}
+
+#sago-intro.leaving #sago-intro-kicker {
+    opacity: 0;
+    transform: translate3d(0, -8px, 0);
+}
+
+.sago-sliced-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 0.3em;
+    row-gap: 4px;
+    max-width: 100%;
+}
+
+.sago-word {
+    display: inline-flex;
+    white-space: nowrap;
+}
+
+#sago-intro-title {
+    font-family: "Segoe UI Variable Display", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    font-size: clamp(32px, 4.9vw, 72px);
+    font-weight: 700;
+    line-height: 1.16;
+    letter-spacing: -0.015em;
+    color: #ececf0;
+    text-shadow: 0 10px 28px rgba(0, 0, 0, 0.68);
+    margin-bottom: 10px;
+}
+
+#sago-intro-artist {
+    font-family: "Segoe UI Variable Text", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    font-size: clamp(17px, 2vw, 30px);
+    font-weight: 300;
+    line-height: 1.24;
+    letter-spacing: 0.08em;
+    color: rgba(217, 217, 220, 0.76);
+    margin-bottom: 20px;
+}
+
+.sago-char {
+    display: inline-block;
+    opacity: 0;
+    transform: translate3d(0, 20px, 0) scale(0.95);
+    transition: opacity 0.7s cubic-bezier(0.22, 1, 0.36, 1) var(--char-delay, 0s),
+                transform 0.85s cubic-bezier(0.22, 1, 0.36, 1) var(--char-delay, 0s);
+}
+
+#sago-intro.play .sago-char {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+}
+
+#sago-intro.leaving .sago-char {
+    opacity: 0;
+    transform: translate3d(0, -12px, 0) scale(0.98);
+    transition-delay: 0s !important;
+}
+
+#sago-intro-rule {
+    width: min(380px, 44vw);
+    height: 1px;
+    background: linear-gradient(to right, var(--sago-accent), rgba(217, 217, 220, 0.18), transparent);
+    margin-bottom: 12px;
+    transform-origin: left center;
+    transform: scaleX(0);
+    opacity: 0;
+    transition: transform 1.1s cubic-bezier(0.22, 1, 0.36, 1) 0.2s, opacity 0.6s ease 0.2s;
+}
+
+#sago-intro.play #sago-intro-rule {
+    transform: scaleX(1);
+    opacity: 1;
+}
+
+#sago-intro.leaving #sago-intro-rule {
+    transform: scaleX(0);
+    opacity: 0;
+    transition-delay: 0s;
+}
+
+#sago-intro-meta {
+    font-family: system-ui, -apple-system, "Segoe UI", "Inter", "Ubuntu", "Helvetica Neue", Arial, sans-serif;
+    font-size: 12px;
+    font-weight: 400;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: rgba(154, 154, 164, 0.84);
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+    transition: opacity 0.7s ease 0.3s, transform 0.75s cubic-bezier(0.22, 1, 0.36, 1) 0.3s;
+}
+
+#sago-intro.play #sago-intro-meta {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+}
+
+#sago-intro.leaving #sago-intro-meta {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0);
+    transition-delay: 0s;
+}
+
+@media screen and (max-width: 900px) {
+    #sago-intro-stage {
+        flex-direction: column;
+        text-align: center;
+        gap: 24px;
+    }
+
+    #sago-intro-text {
+        align-items: center;
+        max-width: 88vw;
+    }
+
+    .sago-sliced-row {
+        justify-content: center;
+    }
+}
