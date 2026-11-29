@@ -1,15 +1,43 @@
 Sago.Engine = (() => {
-    const DEFAULTS = {
-        accent: [125, 125, 136],
-        tint: [96, 96, 108],
-        bg: [11, 11, 13],
-        bgMid: [17, 17, 20],
-        bgDeep: [7, 7, 8]
+    const PRESETS = {
+        pesimist: {
+            accent: [125, 125, 136],
+            tint: [96, 96, 108],
+            bg: [11, 11, 13],
+            bgMid: [17, 17, 20],
+            bgDeep: [7, 7, 8]
+        },
+        fogslate: {
+            accent: [112, 128, 146],
+            tint: [84, 98, 116],
+            bg: [9, 11, 15],
+            bgMid: [14, 18, 23],
+            bgDeep: [6, 7, 10]
+        },
+        amberash: {
+            accent: [142, 125, 108],
+            tint: [110, 95, 80],
+            bg: [13, 11, 10],
+            bgMid: [20, 17, 15],
+            bgDeep: [8, 7, 6]
+        },
+        crimsonmist: {
+            accent: [138, 104, 110],
+            tint: [106, 76, 82],
+            bg: [13, 9, 11],
+            bgMid: [20, 14, 17],
+            bgDeep: [8, 6, 7]
+        }
     };
+
+    const DEFAULTS = PRESETS.pesimist;
 
     let current = clonePalette(DEFAULTS);
     let animFrame = 0;
     let syncToken = 0;
+    let bootRetryTimer = 0;
+    let sampleCanvas = null;
+    let sampleCtx = null;
 
     function clonePalette(p) {
         return {
@@ -83,6 +111,16 @@ Sago.Engine = (() => {
         root.style.setProperty("--sago-bg-deep", `rgb(${palette.bgDeep.join(", ")})`);
     }
 
+    function applySurfaceSettings() {
+        const root = document.documentElement;
+        const blurPx = Sago.Settings.get("blurPx");
+        const perf = Sago.Settings.get("perfMode");
+        root.style.setProperty("--sago-blur", `${blurPx}px`);
+        root.classList.toggle("sago-zero-blur", blurPx <= 0);
+        root.classList.toggle("sago-perf-potato", perf === "potato");
+        root.classList.toggle("sago-perf-cinematic", perf === "cinematic");
+    }
+
     function lerpTriple(from, to, t) {
         return [
             Math.round(from[0] + (to[0] - from[0]) * t),
@@ -123,21 +161,86 @@ Sago.Engine = (() => {
         animFrame = requestAnimationFrame(step);
     }
 
-    function applyPalette(rgb) {
+    function applyPalette(rgb, durationMs = 1800) {
         const target = buildPalette(rgb);
-        transitionTo(target);
-        console.info("[Sago UI] Cover palette:", `rgb(${target.accent.join(", ")})`);
+        transitionTo(target, durationMs);
+    }
+
+    function applyClassicPreset(durationMs = 1200) {
+        const key = Sago.Settings.get("classicPreset");
+        const preset = PRESETS[key] || DEFAULTS;
+        transitionTo(clonePalette(preset), durationMs);
     }
 
     function resetPalette() {
         transitionTo(clonePalette(DEFAULTS));
-        console.info("[Sago UI] Reset to default palette.");
     }
 
     function getCoverUrl() {
-        const metadata = Spicetify.Player.data?.item?.metadata;
-        const raw = metadata?.image_xlarge_url || metadata?.image_large_url || metadata?.image_url || "";
-        return raw.startsWith("spotify:image:") ? raw.replace("spotify:image:", "https://i.scdn.co/image/") : raw;
+        try {
+            const metadata = Spicetify.Player?.data?.item?.metadata;
+            const raw = metadata?.image_xlarge_url || metadata?.image_large_url || metadata?.image_url || "";
+            return raw.startsWith("spotify:image:") ? raw.replace("spotify:image:", "https://i.scdn.co/image/") : raw;
+        } catch (e) {
+            return "";
+        }
+    }
+
+    // Hue-histogram weighted extraction prevents complementary cover art from canceling into grey
+    function computeDominantRgb(pixelData) {
+        const BUCKETS = 18;
+        const bWeight = new Float32Array(BUCKETS);
+        const bR = new Float32Array(BUCKETS);
+        const bG = new Float32Array(BUCKETS);
+        const bB = new Float32Array(BUCKETS);
+
+        let fallbackR = 0, fallbackG = 0, fallbackB = 0, fallbackW = 0;
+
+        for (let i = 0; i < pixelData.length; i += 4) {
+            const pr = pixelData[i];
+            const pg = pixelData[i + 1];
+            const pb = pixelData[i + 2];
+            const pa = pixelData[i + 3];
+            if (pa < 64) continue;
+
+            const [h, sat, light] = rgbToHsl(pr, pg, pb);
+            const midTone = 1 - Math.abs(light - 0.5) * 2;
+            const fw = 0.25 + sat * 1.1 + midTone * 0.45;
+            fallbackR += pr * fw;
+            fallbackG += pg * fw;
+            fallbackB += pb * fw;
+            fallbackW += fw;
+
+            if (sat >= 0.14 && light > 0.08 && light < 0.92) {
+                const idx = Math.min(BUCKETS - 1, Math.floor(h * BUCKETS));
+                const cw = (0.35 + sat * 1.8) * (0.4 + midTone * 0.6);
+                bWeight[idx] += cw;
+                bR[idx] += pr * cw;
+                bG[idx] += pg * cw;
+                bB[idx] += pb * cw;
+            }
+        }
+
+        let bestIdx = -1;
+        let bestScore = 0;
+        for (let i = 0; i < BUCKETS; i++) {
+            const prev = (i - 1 + BUCKETS) % BUCKETS;
+            const next = (i + 1) % BUCKETS;
+            const score = bWeight[i] + (bWeight[prev] + bWeight[next]) * 0.35;
+            if (score > bestScore) {
+                bestScore = score;
+                bestIdx = i;
+            }
+        }
+
+        if (bestIdx >= 0 && bWeight[bestIdx] > 4.5) {
+            const w = bWeight[bestIdx];
+            return [Math.round(bR[bestIdx] / w), Math.round(bG[bestIdx] / w), Math.round(bB[bestIdx] / w)];
+        }
+
+        return fallbackW > 0
+            ? [Math.round(fallbackR / fallbackW), Math.round(fallbackG / fallbackW), Math.round(fallbackB / fallbackW)]
+            : [125, 125, 136];
     }
 
     function extractDominantColor(src, token, done) {
@@ -147,28 +250,22 @@ Sago.Engine = (() => {
         img.onload = () => {
             if (token !== syncToken) return;
             try {
-                const canvas = document.createElement("canvas");
-                canvas.width = 16;
-                canvas.height = 16;
-                const ctx = canvas.getContext("2d");
-                ctx.drawImage(img, 0, 0, 16, 16);
-                const data = ctx.getImageData(0, 0, 16, 16).data;
-                let r = 0, g = 0, b = 0, weightSum = 0;
-                for (let i = 0; i < data.length; i += 4) {
-                    const pr = data[i], pg = data[i + 1], pb = data[i + 2];
-                    const [, sat, light] = rgbToHsl(pr, pg, pb);
-                    const w = 0.25 + sat * 1.4 + (1 - Math.abs(light - 0.5) * 2) * 0.5;
-                    r += pr * w;
-                    g += pg * w;
-                    b += pb * w;
-                    weightSum += w;
+                if (!sampleCanvas) {
+                    sampleCanvas = document.createElement("canvas");
+                    sampleCanvas.width = 16;
+                    sampleCanvas.height = 16;
+                    sampleCtx = sampleCanvas.getContext("2d", { willReadFrequently: true });
                 }
-                const avg = weightSum > 0
-                    ? [Math.round(r / weightSum), Math.round(g / weightSum), Math.round(b / weightSum)]
-                    : [125, 125, 136];
-                done(avg);
+                if (!sampleCtx) {
+                    resetPalette();
+                    return;
+                }
+                sampleCtx.clearRect(0, 0, 16, 16);
+                sampleCtx.drawImage(img, 0, 0, 16, 16);
+                const data = sampleCtx.getImageData(0, 0, 16, 16).data;
+                done(computeDominantRgb(data));
             } catch (error) {
-                console.warn("[Sago UI] Could not sample cover pixels:", error);
+                console.warn("[Sago UI] Cover pixel sample skipped:", error);
                 resetPalette();
             }
         };
@@ -178,11 +275,26 @@ Sago.Engine = (() => {
         img.src = src;
     }
 
-    function sync() {
+    function sync(durationMs = 1800, bootRetry = 0) {
+        clearTimeout(bootRetryTimer);
+        bootRetryTimer = 0;
         const token = ++syncToken;
+        if (Sago.Settings.get("colorMode") === "classic") {
+            applyClassicPreset(durationMs);
+            return;
+        }
         const cover = getCoverUrl();
-        if (!cover) return resetPalette();
-        extractDominantColor(cover, token, applyPalette);
+        if (!cover) {
+            if (bootRetry < 15) {
+                bootRetryTimer = setTimeout(() => {
+                    if (token === syncToken) sync(durationMs, bootRetry + 1);
+                }, 250);
+                return;
+            }
+            resetPalette();
+            return;
+        }
+        extractDominantColor(cover, token, avg => applyPalette(avg, durationMs));
     }
 
     function getPalette() {
@@ -190,10 +302,18 @@ Sago.Engine = (() => {
     }
 
     function init() {
+        applySurfaceSettings();
         writeCss(current);
-        sync();
-        Spicetify.Player.addEventListener("songchange", sync);
+        sync(900, 0);
+        Spicetify.Player.addEventListener("songchange", () => sync(1800, 0));
+        Sago.Settings.onChange(name => {
+            if (name === "blurPx" || name === "perfMode") {
+                applySurfaceSettings();
+            } else if (name === "colorMode" || name === "classicPreset") {
+                sync(1000, 0);
+            }
+        });
     }
 
-    return { init, sync, getCoverUrl, getPalette, applyPalette, resetPalette };
+    return { init, sync, getCoverUrl, getPalette, applyPalette, resetPalette, buildPalette, rgbToHsl, hslToRgb, computeDominantRgb };
 })();

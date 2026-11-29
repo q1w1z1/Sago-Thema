@@ -1,8 +1,7 @@
 Sago.Intro = (() => {
     const KINETIC_LINE_COUNT = 6;
     const SCRAMBLE_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-    const HOLD_MS = 3500;
-    const LEAVE_MS = 900;
+    const LEAVE_MS = 850;
 
     const MICRO_SLOTS = [
         { top: "6%", left: "6%" },
@@ -24,6 +23,7 @@ Sago.Intro = (() => {
     let microEl = null;
     let microItems = [];
     let coverEl = null;
+    let kickerEl = null;
     let titleEl = null;
     let artistEl = null;
     let metaEl = null;
@@ -50,6 +50,10 @@ Sago.Intro = (() => {
         const id = setTimeout(fn, ms);
         timers.push(id);
         return id;
+    }
+
+    function escapeCssUrl(url) {
+        return String(url || "").replace(/["\\\r\n]/g, "");
     }
 
     function formatMs(ms) {
@@ -88,7 +92,7 @@ Sago.Intro = (() => {
             return;
         }
         scrambleRaf = requestAnimationFrame(tickScrambles);
-        if (now - lastScrambleFrame < 50) return;
+        if (now - lastScrambleFrame < 55) return;
         lastScrambleFrame = now;
 
         let activeCount = 0;
@@ -126,6 +130,7 @@ Sago.Intro = (() => {
     }
 
     function queueScrambles(labels, token) {
+        const isPotato = Sago.Settings.get("perfMode") === "potato";
         const baseNow = performance.now();
         scrambleTasks = [];
         microItems.forEach((el, idx) => {
@@ -133,13 +138,15 @@ Sago.Intro = (() => {
             const delayMs = 120 + idx * 65;
             el.classList.remove("sweep-in", "sweep-out");
             el.textContent = text;
-            scrambleTasks.push({
-                el,
-                text,
-                start: baseNow + delayMs,
-                duration: 600,
-                done: false
-            });
+            if (!isPotato) {
+                scrambleTasks.push({
+                    el,
+                    text,
+                    start: baseNow + delayMs,
+                    duration: 600,
+                    done: false
+                });
+            }
             schedule(() => {
                 if (token !== playToken) return;
                 el.classList.add("sweep-in");
@@ -151,22 +158,28 @@ Sago.Intro = (() => {
                 }, 650);
             }, delayMs);
         });
-        lastScrambleFrame = 0;
-        scrambleRaf = requestAnimationFrame(tickScrambles);
+        if (!isPotato) {
+            lastScrambleFrame = 0;
+            scrambleRaf = requestAnimationFrame(tickScrambles);
+        }
     }
 
     function getTrackInfo() {
-        const item = Spicetify.Player.data?.item;
-        if (!item) return null;
-        const meta = item.metadata || {};
-        const uri = item.uri || meta.uri || "";
-        const title = item.name || meta.title || "";
-        const artist = item.artists?.map(a => a.name).join(", ") || meta.artist_name || "";
-        const album = item.album?.name || meta.album_title || "";
-        const duration = formatMs(Spicetify.Player.getDuration?.() || Number(meta.duration) || 0);
-        const cover = Sago.Engine.getCoverUrl();
-        if (!title) return null;
-        return { uri, title, artist, album, duration, cover };
+        try {
+            const item = Spicetify.Player?.data?.item;
+            if (!item) return null;
+            const meta = item.metadata || {};
+            const uri = item.uri || meta.uri || "";
+            const title = item.name || meta.title || "";
+            const artist = item.artists?.map(a => a.name).join(", ") || meta.artist_name || "";
+            const album = item.album?.name || meta.album_title || "";
+            const duration = formatMs(Spicetify.Player?.getDuration?.() || Number(meta.duration) || 0);
+            const cover = Sago.Engine.getCoverUrl();
+            if (!title) return null;
+            return { uri, title, artist, album, duration, cover };
+        } catch (e) {
+            return null;
+        }
     }
 
     function preloadImage(src) {
@@ -222,6 +235,11 @@ Sago.Intro = (() => {
         if (!force && info.uri && info.uri === lastTrackUri) return;
         if (info.uri) lastTrackUri = info.uri;
 
+        const durSec = Number(Sago.Settings.get("introDuration")) || 4.4;
+        const totalMs = Math.max(2400, Math.min(7500, Math.round(durSec * 1000)));
+        const holdMs = Math.max(1550, totalMs - LEAVE_MS);
+        const animDurSec = Math.max(2.1, (totalMs - 150) / 1000);
+
         const token = ++playToken;
         clearTimers();
 
@@ -230,9 +248,10 @@ Sago.Intro = (() => {
 
         isPlayingIntro = true;
         overlay.classList.remove("active", "play", "leaving");
+        overlay.style.setProperty("--sago-intro-dur", `${animDurSec.toFixed(2)}s`);
 
         if (info.cover) {
-            bgEl.style.backgroundImage = `url("${info.cover}")`;
+            bgEl.style.backgroundImage = `url("${escapeCssUrl(info.cover)}")`;
             coverEl.src = info.cover;
             coverEl.style.visibility = "visible";
         } else {
@@ -240,29 +259,32 @@ Sago.Intro = (() => {
             coverEl.style.visibility = "hidden";
         }
 
-        const kineticWord = trimText(info.title, 18).toLocaleUpperCase("tr-TR");
-        const artistWord = trimText(info.artist || info.title, 18).toLocaleUpperCase("tr-TR");
+        const t = Sago.Settings.t;
+        const locale = Sago.Settings.get("language") === "tr" ? "tr-TR" : "en-US";
+        const kineticWord = trimText(info.title, 18).toLocaleUpperCase(locale);
+        const artistWord = trimText(info.artist || info.title, 18).toLocaleUpperCase(locale);
         kineticLines.forEach((line, idx) => {
             const word = idx % 2 === 0 ? kineticWord : artistWord;
             line.textContent = `${word}  ${word}  ${word}`;
             line.style.setProperty("--line-delay", `${(idx * 0.055).toFixed(3)}s`);
         });
 
+        if (kickerEl) kickerEl.textContent = t("introKicker");
         buildSlicedRow(titleEl, info.title, 0.12, 0.024);
         buildSlicedRow(artistEl, info.artist || "—", 0.28, 0.020);
         metaEl.textContent = [trimText(info.album, 36), info.duration].filter(Boolean).join("  ·  ");
 
         const microLabels = [
-            "SAGO // SESSION",
-            info.duration ? `DUR ${info.duration}` : "LIVE STREAM",
-            "LISTEN DEEPLY",
-            trimText(info.artist, 22) || "PRESENCE",
-            "EMBRACE SILENCE",
-            "NIGHT FOG",
-            trimText(info.album, 24) || "MELANCHOLY",
-            "NOW PLAYING",
-            "FOCUS",
-            "STILLNESS"
+            t("introMicro1"),
+            info.duration ? `${t("introDurPrefix")} ${info.duration}` : t("introLiveStream"),
+            t("introMicro3"),
+            trimText(info.artist, 22) || t("introMicro4Fallback"),
+            t("introMicro5"),
+            t("introMicro6"),
+            trimText(info.album, 24) || t("introMicro7Fallback"),
+            t("introMicro8"),
+            t("introMicro9"),
+            t("introMicro10")
         ];
 
         queueScrambles(microLabels, token);
@@ -283,13 +305,13 @@ Sago.Intro = (() => {
             if (token !== playToken) return;
             overlay.classList.add("leaving");
             setSurfaceState(false);
-        }, HOLD_MS);
+        }, holdMs);
 
         schedule(() => {
             if (token !== playToken) return;
             isPlayingIntro = false;
             overlay.classList.remove("active", "play", "leaving");
-        }, HOLD_MS + LEAVE_MS);
+        }, holdMs + LEAVE_MS);
     }
 
     function onSongChange() {
@@ -334,7 +356,7 @@ Sago.Intro = (() => {
         stage.innerHTML = `
             <div id="sago-intro-cover-wrap"><img id="sago-intro-cover" src="" alt=""></div>
             <div id="sago-intro-text">
-                <div id="sago-intro-kicker">NOW PLAYING</div>
+                <div id="sago-intro-kicker"></div>
                 <div id="sago-intro-title" class="sago-sliced-row"></div>
                 <div id="sago-intro-artist" class="sago-sliced-row"></div>
                 <div id="sago-intro-rule"></div>
@@ -351,6 +373,7 @@ Sago.Intro = (() => {
         document.body.appendChild(overlay);
 
         coverEl = overlay.querySelector("#sago-intro-cover");
+        kickerEl = overlay.querySelector("#sago-intro-kicker");
         titleEl = overlay.querySelector("#sago-intro-title");
         artistEl = overlay.querySelector("#sago-intro-artist");
         metaEl = overlay.querySelector("#sago-intro-meta");
@@ -358,7 +381,7 @@ Sago.Intro = (() => {
 
     function init() {
         buildDom();
-        const initialUri = Spicetify.Player.data?.item?.uri || Spicetify.Player.data?.item?.metadata?.uri || "";
+        const initialUri = Spicetify.Player?.data?.item?.uri || Spicetify.Player?.data?.item?.metadata?.uri || "";
         lastTrackUri = initialUri;
         Spicetify.Player.addEventListener("songchange", onSongChange);
         Sago.Settings.onChange((name, val) => {

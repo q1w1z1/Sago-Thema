@@ -6,7 +6,7 @@ Write-Host "[Sago UI] Removing Windows startup entry..." -ForegroundColor DarkGr
 Remove-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" -Name "SagoUIAudioSync" -ErrorAction SilentlyContinue
 
 Write-Host "[Sago UI] Stopping background audio-sync process..." -ForegroundColor DarkGray
-Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" |
+Get-CimInstance Win32_Process -Filter "Name='powershell.exe' OR Name='pwsh.exe'" |
     Where-Object { $_.CommandLine -like '*audio-sync.ps1*' } |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 

@@ -165,8 +165,10 @@ namespace SagoAudioBridge
             if (snap == IntPtr.Zero || snap == new IntPtr(-1)) return 0;
             try
             {
-                var spotifyPids = new HashSet<uint>();
+                var spotifyPids = new List<uint>();
+                var spotifySet = new HashSet<uint>();
                 var parentOf = new Dictionary<uint, uint>();
+                var childCount = new Dictionary<uint, int>();
 
                 var entry = new PROCESSENTRY32W();
                 entry.dwSize = (uint)Marshal.SizeOf(typeof(PROCESSENTRY32W));
@@ -177,6 +179,7 @@ namespace SagoAudioBridge
                         if (string.Equals(entry.szExeFile, "Spotify.exe", StringComparison.OrdinalIgnoreCase))
                         {
                             spotifyPids.Add(entry.th32ProcessID);
+                            spotifySet.Add(entry.th32ProcessID);
                             parentOf[entry.th32ProcessID] = entry.th32ParentProcessID;
                         }
                     } while (Process32NextW(snap, ref entry));
@@ -184,18 +187,48 @@ namespace SagoAudioBridge
 
                 if (spotifyPids.Count == 0) return 0;
 
-                // Pick the root Spotify.exe whose parent is NOT another Spotify.exe
-                uint fallback = 0;
                 foreach (uint pid in spotifyPids)
                 {
-                    if (fallback == 0) fallback = pid;
                     uint ppid;
-                    if (parentOf.TryGetValue(pid, out ppid) && !spotifyPids.Contains(ppid))
+                    if (parentOf.TryGetValue(pid, out ppid) && spotifySet.Contains(ppid))
                     {
-                        return pid;
+                        int cur;
+                        childCount.TryGetValue(ppid, out cur);
+                        childCount[ppid] = cur + 1;
                     }
                 }
-                return fallback;
+
+                // Prefer the root Spotify.exe with the most Spotify child processes (main CEF browser process)
+                // and a visible window handle, avoiding orphaned crashpad handlers or launcher stubs.
+                uint bestPid = spotifyPids[0];
+                int bestScore = int.MinValue;
+                foreach (uint pid in spotifyPids)
+                {
+                    uint ppid;
+                    bool isRoot = !parentOf.TryGetValue(pid, out ppid) || !spotifySet.Contains(ppid);
+                    int kids;
+                    childCount.TryGetValue(pid, out kids);
+
+                    int score = (isRoot ? 1000 : 0) + kids * 100;
+                    if (isRoot)
+                    {
+                        try
+                        {
+                            using (var p = Process.GetProcessById((int)pid))
+                            {
+                                if (p.MainWindowHandle != IntPtr.Zero) score += 250;
+                            }
+                        }
+                        catch { }
+                    }
+
+                    if (score > bestScore)
+                    {
+                        bestScore = score;
+                        bestPid = pid;
+                    }
+                }
+                return bestPid;
             }
             finally
             {
@@ -291,7 +324,7 @@ namespace SagoAudioBridge
         private readonly double[] _curMag = new double[HALF_FFT];
         private readonly double[] _prevMag = new double[HALF_FFT];
         private readonly double[] _bands = new double[BAND_COUNT];
-        private readonly StringBuilder _jsonSb = new StringBuilder(240);
+        private readonly ManualResetEventSlim _wakeAudio = new ManualResetEventSlim(false);
         private int _ringPos = 0;
 
         public BridgeServer(int port, string logPath)
@@ -396,6 +429,7 @@ namespace SagoAudioBridge
         public void Stop()
         {
             _running = false;
+            try { _wakeAudio.Set(); } catch { }
             try { if (_listenerV4 != null) _listenerV4.Stop(); } catch { }
             try { if (_listenerV6 != null) _listenerV6.Stop(); } catch { }
             lock (_clientLock)
@@ -443,6 +477,7 @@ namespace SagoAudioBridge
                         TcpClient client = listener.AcceptTcpClient();
                         client.NoDelay = true;
                         client.SendBufferSize = 4096;
+                        client.SendTimeout = 500;
                         Thread t = new Thread(() => HandleClient(client));
                         t.IsBackground = true;
                         t.Start();
@@ -456,6 +491,49 @@ namespace SagoAudioBridge
             });
             acceptThread.IsBackground = true;
             acceptThread.Start();
+        }
+
+        private static bool IsAllowedOrigin(string origin)
+        {
+            if (string.IsNullOrEmpty(origin)) return true;
+            string o = origin.Trim().ToLowerInvariant();
+            if (o == "null") return true;
+            if (o.StartsWith("https://xpui.app.spotify.com") ||
+                o.StartsWith("https://open.spotify.com") ||
+                o.StartsWith("sp://") ||
+                o.StartsWith("app://") ||
+                o.StartsWith("file://") ||
+                o.StartsWith("http://127.0.0.1") ||
+                o.StartsWith("http://localhost") ||
+                o.StartsWith("https://127.0.0.1") ||
+                o.StartsWith("https://localhost"))
+            {
+                return true;
+            }
+            return false;
+        }
+
+        private static byte[] BuildWsTextFrame(string payload)
+        {
+            byte[] data = Encoding.UTF8.GetBytes(payload);
+            byte[] wsFrame;
+            if (data.Length < 126)
+            {
+                wsFrame = new byte[2 + data.Length];
+                wsFrame[0] = 0x81;
+                wsFrame[1] = (byte)data.Length;
+                Buffer.BlockCopy(data, 0, wsFrame, 2, data.Length);
+            }
+            else
+            {
+                wsFrame = new byte[4 + data.Length];
+                wsFrame[0] = 0x81;
+                wsFrame[1] = 126;
+                wsFrame[2] = (byte)((data.Length >> 8) & 0xFF);
+                wsFrame[3] = (byte)(data.Length & 0xFF);
+                Buffer.BlockCopy(data, 0, wsFrame, 4, data.Length);
+            }
+            return wsFrame;
         }
 
         private void HandleClient(TcpClient client)
@@ -474,14 +552,29 @@ namespace SagoAudioBridge
 
                 string firstLine = lines[0];
                 string wsKey = null;
+                string origin = null;
                 foreach (string line in lines)
                 {
                     if (line.StartsWith("Sec-WebSocket-Key:", StringComparison.OrdinalIgnoreCase))
                     {
                         wsKey = line.Substring("Sec-WebSocket-Key:".Length).Trim();
-                        break;
+                    }
+                    else if (line.StartsWith("Origin:", StringComparison.OrdinalIgnoreCase))
+                    {
+                        origin = line.Substring("Origin:".Length).Trim();
                     }
                 }
+
+                if (!IsAllowedOrigin(origin))
+                {
+                    byte[] forbid = Encoding.ASCII.GetBytes("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                    stream.Write(forbid, 0, forbid.Length);
+                    stream.Flush();
+                    client.Close();
+                    return;
+                }
+
+                string corsOrigin = string.IsNullOrEmpty(origin) ? "https://xpui.app.spotify.com" : origin;
 
                 if (!string.IsNullOrEmpty(wsKey))
                 {
@@ -497,7 +590,11 @@ namespace SagoAudioBridge
                         "Connection: Upgrade\r\n" +
                         "Sec-WebSocket-Accept: " + accept + "\r\n\r\n";
                     byte[] respBytes = Encoding.ASCII.GetBytes(response);
-                    stream.Write(respBytes, 0, respBytes.Length);
+                    byte[] helloFrame = BuildWsTextFrame(SnapshotStateJson());
+                    byte[] combinedWs = new byte[respBytes.Length + helloFrame.Length];
+                    Buffer.BlockCopy(respBytes, 0, combinedWs, 0, respBytes.Length);
+                    Buffer.BlockCopy(helloFrame, 0, combinedWs, respBytes.Length, helloFrame.Length);
+                    stream.Write(combinedWs, 0, combinedWs.Length);
                     stream.Flush();
 
                     int count;
@@ -506,6 +603,7 @@ namespace SagoAudioBridge
                         _wsClients.Add(client);
                         count = _wsClients.Count;
                     }
+                    _wakeAudio.Set();
                     Console.WriteLine("[Sago Audio Sync] Spotify connected [WS] (clients: " + count + ")");
                     return;
                 }
@@ -514,7 +612,8 @@ namespace SagoAudioBridge
                 {
                     string optResp =
                         "HTTP/1.1 204 No Content\r\n" +
-                        "Access-Control-Allow-Origin: *\r\n" +
+                        "Access-Control-Allow-Origin: " + corsOrigin + "\r\n" +
+                        "Vary: Origin\r\n" +
                         "Access-Control-Allow-Methods: GET, OPTIONS\r\n" +
                         "Access-Control-Allow-Headers: *\r\n" +
                         "Access-Control-Allow-Private-Network: true\r\n" +
@@ -528,15 +627,17 @@ namespace SagoAudioBridge
 
                 if (firstLine.IndexOf(" /events", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
+                    string initJson = SnapshotStateJson();
                     string sseResp =
                         "HTTP/1.1 200 OK\r\n" +
                         "Content-Type: text/event-stream\r\n" +
                         "Cache-Control: no-cache\r\n" +
                         "Connection: keep-alive\r\n" +
-                        "Access-Control-Allow-Origin: *\r\n" +
+                        "Access-Control-Allow-Origin: " + corsOrigin + "\r\n" +
+                        "Vary: Origin\r\n" +
                         "Access-Control-Allow-Private-Network: true\r\n\r\n" +
-                        ": connected\n\n";
-                    byte[] sb = Encoding.ASCII.GetBytes(sseResp);
+                        "data: " + initJson + "\n\n";
+                    byte[] sb = Encoding.UTF8.GetBytes(sseResp);
                     stream.Write(sb, 0, sb.Length);
                     stream.Flush();
 
@@ -546,10 +647,12 @@ namespace SagoAudioBridge
                         _sseClients.Add(client);
                         count = _sseClients.Count;
                     }
+                    _wakeAudio.Set();
                     Console.WriteLine("[Sago Audio Sync] Spotify connected [SSE] (clients: " + count + ")");
                     return;
                 }
 
+                _wakeAudio.Set();
                 string json = ConsumeLatchedStateJson();
                 if (!_httpAnnounced)
                 {
@@ -562,18 +665,29 @@ namespace SagoAudioBridge
                     "Content-Type: application/json\r\n" +
                     "Content-Length: " + body.Length + "\r\n" +
                     "Cache-Control: no-store\r\n" +
-                    "Access-Control-Allow-Origin: *\r\n" +
+                    "Access-Control-Allow-Origin: " + corsOrigin + "\r\n" +
+                    "Vary: Origin\r\n" +
                     "Access-Control-Allow-Private-Network: true\r\n" +
                     "Connection: close\r\n\r\n";
                 byte[] hb = Encoding.ASCII.GetBytes(header);
-                stream.Write(hb, 0, hb.Length);
-                stream.Write(body, 0, body.Length);
+                byte[] combinedHttp = new byte[hb.Length + body.Length];
+                Buffer.BlockCopy(hb, 0, combinedHttp, 0, hb.Length);
+                Buffer.BlockCopy(body, 0, combinedHttp, hb.Length, body.Length);
+                stream.Write(combinedHttp, 0, combinedHttp.Length);
                 stream.Flush();
                 client.Close();
             }
             catch
             {
                 try { client.Close(); } catch { }
+            }
+        }
+
+        private string SnapshotStateJson()
+        {
+            lock (_stateLock)
+            {
+                return FormatJson(_stSub, _stBass, _stMid, _stHigh, _stEnergy, 0, 0, 0, 0, _stDb, _stBands, _clock.ElapsedMilliseconds);
             }
         }
 
@@ -616,50 +730,33 @@ namespace SagoAudioBridge
             }
         }
 
-        private string FormatJson(double sub, double bass, double mid, double high, double energy, double kick, double snare, double piano, double drop, double db, double[] bArr, long ts)
+        private static string FormatJson(double sub, double bass, double mid, double high, double energy, double kick, double snare, double piano, double drop, double db, double[] bArr, long ts)
         {
-            _jsonSb.Length = 0;
-            _jsonSb.Append("{\"t\":").Append(ts)
-                   .Append(",\"db\":").Append(db.ToString("0.0", CultureInfo.InvariantCulture))
-                   .Append(",\"s\":").Append(sub.ToString("0.000", CultureInfo.InvariantCulture))
-                   .Append(",\"b\":").Append(bass.ToString("0.000", CultureInfo.InvariantCulture))
-                   .Append(",\"m\":").Append(mid.ToString("0.000", CultureInfo.InvariantCulture))
-                   .Append(",\"h\":").Append(high.ToString("0.000", CultureInfo.InvariantCulture))
-                   .Append(",\"e\":").Append(energy.ToString("0.000", CultureInfo.InvariantCulture))
-                   .Append(",\"k\":").Append(kick.ToString("0.000", CultureInfo.InvariantCulture))
-                   .Append(",\"n\":").Append(snare.ToString("0.000", CultureInfo.InvariantCulture))
-                   .Append(",\"p\":").Append(piano.ToString("0.000", CultureInfo.InvariantCulture))
-                   .Append(",\"d\":").Append(drop.ToString("0.000", CultureInfo.InvariantCulture))
-                   .Append(",\"v\":[");
+            var sb = new StringBuilder(240);
+            sb.Append("{\"t\":").Append(ts)
+              .Append(",\"db\":").Append(db.ToString("0.0", CultureInfo.InvariantCulture))
+              .Append(",\"s\":").Append(sub.ToString("0.000", CultureInfo.InvariantCulture))
+              .Append(",\"b\":").Append(bass.ToString("0.000", CultureInfo.InvariantCulture))
+              .Append(",\"m\":").Append(mid.ToString("0.000", CultureInfo.InvariantCulture))
+              .Append(",\"h\":").Append(high.ToString("0.000", CultureInfo.InvariantCulture))
+              .Append(",\"e\":").Append(energy.ToString("0.000", CultureInfo.InvariantCulture))
+              .Append(",\"k\":").Append(kick.ToString("0.000", CultureInfo.InvariantCulture))
+              .Append(",\"n\":").Append(snare.ToString("0.000", CultureInfo.InvariantCulture))
+              .Append(",\"p\":").Append(piano.ToString("0.000", CultureInfo.InvariantCulture))
+              .Append(",\"d\":").Append(drop.ToString("0.000", CultureInfo.InvariantCulture))
+              .Append(",\"v\":[");
             for (int b = 0; b < BAND_COUNT; b++)
             {
-                if (b > 0) _jsonSb.Append(',');
-                _jsonSb.Append((bArr != null ? bArr[b] : 0.0).ToString("0.00", CultureInfo.InvariantCulture));
+                if (b > 0) sb.Append(',');
+                sb.Append((bArr != null ? bArr[b] : 0.0).ToString("0.00", CultureInfo.InvariantCulture));
             }
-            _jsonSb.Append("]}");
-            return _jsonSb.ToString();
+            sb.Append("]}");
+            return sb.ToString();
         }
 
         private void Broadcast(string payload)
         {
-            byte[] data = Encoding.UTF8.GetBytes(payload);
-            byte[] wsFrame;
-            if (data.Length < 126)
-            {
-                wsFrame = new byte[2 + data.Length];
-                wsFrame[0] = 0x81;
-                wsFrame[1] = (byte)data.Length;
-                Buffer.BlockCopy(data, 0, wsFrame, 2, data.Length);
-            }
-            else
-            {
-                wsFrame = new byte[4 + data.Length];
-                wsFrame[0] = 0x81;
-                wsFrame[1] = 126;
-                wsFrame[2] = (byte)((data.Length >> 8) & 0xFF);
-                wsFrame[3] = (byte)(data.Length & 0xFF);
-                Buffer.BlockCopy(data, 0, wsFrame, 4, data.Length);
-            }
+            byte[] wsFrame = BuildWsTextFrame(payload);
 
             byte[] sseFrame = null;
             lock (_clientLock)
@@ -690,7 +787,13 @@ namespace SagoAudioBridge
                         byte[] drain = new byte[256];
                         int n = ns.Read(drain, 0, drain.Length);
                         if (n <= 0) throw new IOException("eof");
-                        if ((drain[0] & 0x0F) == 0x08) throw new IOException("close");
+                        int opcode = drain[0] & 0x0F;
+                        if (opcode == 0x08) throw new IOException("close");
+                        if (opcode == 0x09 && c.Client.Poll(0, SelectMode.SelectWrite))
+                        {
+                            byte[] pong = new byte[] { 0x8A, 0x00 };
+                            ns.Write(pong, 0, pong.Length);
+                        }
                     }
                     if (c.Client.Poll(0, SelectMode.SelectWrite))
                     {
@@ -736,6 +839,7 @@ namespace SagoAudioBridge
             long lastDropTick = -5000;
             long lastAudioTick = 0;
             long lastLogTick = 0;
+            long lastSilentBroadcastTick = 0;
 
             StreamWriter logWriter = null;
             if (!string.IsNullOrEmpty(_logPath))
@@ -771,12 +875,19 @@ namespace SagoAudioBridge
                         ushort bitsPerSample = 32;
                         bool isFloat = true;
 
-                        // Zero-CPU idle sleep while Spotify is closed (automatically wakes when Spotify launches!)
+                        // Zero-CPU idle sleep while Spotify is closed (wakes instantly on WS/SSE connect!)
                         uint spid = NativeWin32.FindSpotifyRootPid();
                         if (spid == 0)
                         {
                             UpdateState(0, 0, 0, 0, 0, 0, 0, 0, 0, -120.0, null);
-                            Thread.Sleep(2000);
+                            bool anyClients;
+                            lock (_clientLock) { anyClients = (_wsClients.Count > 0 || _sseClients.Count > 0); }
+                            if (anyClients)
+                            {
+                                Broadcast(FormatJson(0, 0, 0, 0, 0, 0, 0, 0, 0, -120.0, null, _clock.ElapsedMilliseconds));
+                            }
+                            _wakeAudio.Reset();
+                            _wakeAudio.Wait(anyClients ? 450 : 1200);
                             continue;
                         }
 
@@ -858,6 +969,30 @@ namespace SagoAudioBridge
 
                         double lpAlpha = 1.0 - Math.Exp(-2.0 * Math.PI * 125.0 / Math.Max(8000, sampleRate));
 
+                        // Precompute frequency bin and 16-band boundaries ONCE per audio session (zero per-frame log/exp)
+                        double hzPerBin = (double)sampleRate / FFT_SIZE;
+                        int bSubEnd = ClampInt((int)Math.Round(95.0 / hzPerBin), 1, HALF_FFT - 1);
+                        int bBassEnd = ClampInt((int)Math.Round(210.0 / hzPerBin), bSubEnd + 1, HALF_FFT - 1);
+                        int bPianoStart = ClampInt((int)Math.Round(220.0 / hzPerBin), 1, HALF_FFT - 1);
+                        int bPianoEnd = ClampInt((int)Math.Round(1800.0 / hzPerBin), bPianoStart + 1, HALF_FFT - 1);
+                        int bSnareStart = ClampInt((int)Math.Round(900.0 / hzPerBin), 1, HALF_FFT - 1);
+                        int bSnareEnd = ClampInt((int)Math.Round(4200.0 / hzPerBin), bSnareStart + 1, HALF_FFT - 1);
+                        int bHighStart = ClampInt((int)Math.Round(3600.0 / hzPerBin), 1, HALF_FFT - 1);
+                        int bHighEnd = ClampInt((int)Math.Round(14000.0 / hzPerBin), bHighStart + 1, HALF_FFT - 1);
+
+                        int[] bandStart = new int[BAND_COUNT];
+                        int[] bandEnd = new int[BAND_COUNT];
+                        double minLog = Math.Log(38.0);
+                        double maxLog = Math.Log(13500.0);
+                        for (int b = 0; b < BAND_COUNT; b++)
+                        {
+                            double f0 = Math.Exp(minLog + (maxLog - minLog) * b / BAND_COUNT);
+                            double f1 = Math.Exp(minLog + (maxLog - minLog) * (b + 1) / BAND_COUNT);
+                            bandStart[b] = ClampInt((int)Math.Round(f0 / hzPerBin), 1, HALF_FFT - 1);
+                            bandEnd[b] = ClampInt((int)Math.Round(f1 / hzPerBin), bandStart[b], HALF_FFT - 1);
+                        }
+                        uint fallbackObservedPid = spid;
+
                         if (usingProcessLoopback)
                         {
                             Console.WriteLine(string.Format(CultureInfo.InvariantCulture,
@@ -889,9 +1024,11 @@ namespace SagoAudioBridge
                                         : "[Sago Audio Sync] Spotify PID changed, re-locking...");
                                     break;
                                 }
-                                if (!usingProcessLoopback && curSpid == 0)
+                                if (!usingProcessLoopback && (curSpid == 0 || curSpid != fallbackObservedPid))
                                 {
-                                    Console.WriteLine("[Sago Audio Sync] Spotify closed, entering idle sleep...");
+                                    Console.WriteLine(curSpid == 0
+                                        ? "[Sago Audio Sync] Spotify closed, entering idle sleep..."
+                                        : "[Sago Audio Sync] Spotify PID updated, upgrading to Process Loopback...");
                                     break;
                                 }
                             }
@@ -943,6 +1080,11 @@ namespace SagoAudioBridge
                                                     sum += BitConverter.ToSingle(copyBuf, off);
                                                 else if (!isFloat && bitsPerSample == 16)
                                                     sum += BitConverter.ToInt16(copyBuf, off) / 32768f;
+                                                else if (!isFloat && bitsPerSample == 24)
+                                                {
+                                                    int s24 = copyBuf[off] | (copyBuf[off + 1] << 8) | ((sbyte)copyBuf[off + 2] << 16);
+                                                    sum += s24 / 8388608f;
+                                                }
                                                 else if (!isFloat && bitsPerSample == 32)
                                                     sum += BitConverter.ToInt32(copyBuf, off) / 2147483648f;
                                             }
@@ -1005,11 +1147,12 @@ namespace SagoAudioBridge
                                 {
                                     tdBassEnv *= 0.80;
                                     UpdateState(0, 0, 0, 0, 0, 0, 0, 0, 0, db, null);
-                                    if (hasStreamClients)
+                                    if (hasStreamClients && (nowMs - lastSilentBroadcastTick >= 140))
                                     {
+                                        lastSilentBroadcastTick = nowMs;
                                         Broadcast(FormatJson(0, 0, 0, 0, 0, 0, 0, 0, 0, db, null, nowMs));
                                     }
-                                    Thread.Sleep(12);
+                                    Thread.Sleep(24);
                                     continue;
                                 }
 
@@ -1020,16 +1163,6 @@ namespace SagoAudioBridge
                                     _fftIm[i] = 0.0;
                                 }
                                 Fft(_fftRe, _fftIm);
-
-                                double hzPerBin = (double)sampleRate / FFT_SIZE;
-                                int bSubEnd = ClampInt((int)Math.Round(95.0 / hzPerBin), 1, HALF_FFT - 1);
-                                int bBassEnd = ClampInt((int)Math.Round(210.0 / hzPerBin), bSubEnd + 1, HALF_FFT - 1);
-                                int bPianoStart = ClampInt((int)Math.Round(220.0 / hzPerBin), 1, HALF_FFT - 1);
-                                int bPianoEnd = ClampInt((int)Math.Round(1800.0 / hzPerBin), bPianoStart + 1, HALF_FFT - 1);
-                                int bSnareStart = ClampInt((int)Math.Round(900.0 / hzPerBin), 1, HALF_FFT - 1);
-                                int bSnareEnd = ClampInt((int)Math.Round(4200.0 / hzPerBin), bSnareStart + 1, HALF_FFT - 1);
-                                int bHighStart = ClampInt((int)Math.Round(3600.0 / hzPerBin), 1, HALF_FFT - 1);
-                                int bHighEnd = ClampInt((int)Math.Round(14000.0 / hzPerBin), bHighStart + 1, HALF_FFT - 1);
 
                                 double frameMax = 0.0;
                                 double rawSubSum = 0.0;
@@ -1176,15 +1309,11 @@ namespace SagoAudioBridge
                                     drop = Clamp01(0.80 + kick * 0.20);
                                 }
 
-                                double minLog = Math.Log(38.0);
-                                double maxLog = Math.Log(13500.0);
                                 double bandGate = Clamp01((db + 46.0) / 18.0);
                                 for (int b = 0; b < BAND_COUNT; b++)
                                 {
-                                    double f0 = Math.Exp(minLog + (maxLog - minLog) * b / BAND_COUNT);
-                                    double f1 = Math.Exp(minLog + (maxLog - minLog) * (b + 1) / BAND_COUNT);
-                                    int i0 = ClampInt((int)Math.Round(f0 / hzPerBin), 1, HALF_FFT - 1);
-                                    int i1 = ClampInt((int)Math.Round(f1 / hzPerBin), i0, HALF_FFT - 1);
+                                    int i0 = bandStart[b];
+                                    int i1 = bandEnd[b];
                                     double sumBand = 0;
                                     for (int k = i0; k <= i1; k++) sumBand += _prevMag[k];
                                     _bands[b] = Clamp01((sumBand / (i1 - i0 + 1)) * bandGate);
@@ -1205,7 +1334,7 @@ namespace SagoAudioBridge
                                 }
                             }
 
-                            Thread.Sleep(11);
+                            Thread.Sleep(15);
                         }
                     }
                     catch (Exception ex)
@@ -1216,12 +1345,12 @@ namespace SagoAudioBridge
                     finally
                     {
                         try { if (audioClient != null) audioClient.Stop(); } catch { }
-                        if (pCoTaskFormat != IntPtr.Zero) Marshal.FreeCoTaskMem(pCoTaskFormat);
-                        if (pHGlobalFormat != IntPtr.Zero) Marshal.FreeHGlobal(pHGlobalFormat);
-                        if (captureClient != null) Marshal.ReleaseComObject(captureClient);
-                        if (audioClient != null) Marshal.ReleaseComObject(audioClient);
-                        if (device != null) Marshal.ReleaseComObject(device);
-                        if (enumerator != null) Marshal.ReleaseComObject(enumerator);
+                        try { if (pCoTaskFormat != IntPtr.Zero) Marshal.FreeCoTaskMem(pCoTaskFormat); } catch { }
+                        try { if (pHGlobalFormat != IntPtr.Zero) Marshal.FreeHGlobal(pHGlobalFormat); } catch { }
+                        try { if (captureClient != null) Marshal.ReleaseComObject(captureClient); } catch { }
+                        try { if (audioClient != null) Marshal.ReleaseComObject(audioClient); } catch { }
+                        try { if (device != null) Marshal.ReleaseComObject(device); } catch { }
+                        try { if (enumerator != null) Marshal.ReleaseComObject(enumerator); } catch { }
                     }
                 }
             }

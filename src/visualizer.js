@@ -1,13 +1,55 @@
 Sago.Visualizer = (() => {
     const BRIDGE_PORT = 29771;
     const BAND_COUNT = 16;
-    const MAX_SHOCKWAVES = 9;
-    const MAX_SPARKS = 140;
-    const MAX_RAYS = 26;
-    const MAX_FRACTURES = 16;
-    const AMBIENT_COUNT = 32;
     const ANALYSIS_CACHE_LIMIT = 40;
     const SYNC_LOOKAHEAD_SEC = 0.030;
+    const WS_FRESH_TIMEOUT_MS = 1800;
+    const WS_STALE_RECONNECT_MS = 3800;
+    const TRANSPORTS = ["ws-ip", "ws-host", "sse-ip", "fetch", "cosmos"];
+
+    const PERF_PROFILES = {
+        potato: {
+            mainDpr: 0.65,
+            fsDpr: 0.9,
+            maxShockwaves: 4,
+            maxSparks: 32,
+            maxRays: 8,
+            maxFractures: 6,
+            ambientCount: 10,
+            rainMax: 44,
+            maxSplashes: 0,
+            coronaSegments: 32,
+            edgeGlow: false
+        },
+        balanced: {
+            mainDpr: 0.80,
+            fsDpr: 1.0,
+            maxShockwaves: 6,
+            maxSparks: 96,
+            maxRays: 20,
+            maxFractures: 12,
+            ambientCount: 24,
+            rainMax: 84,
+            maxSplashes: 10,
+            coronaSegments: 44,
+            edgeGlow: true
+        },
+        cinematic: {
+            mainDpr: 0.95,
+            fsDpr: 1.15,
+            maxShockwaves: 8,
+            maxSparks: 150,
+            maxRays: 28,
+            maxFractures: 18,
+            ambientCount: 36,
+            rainMax: 128,
+            maxSplashes: 16,
+            coronaSegments: 56,
+            edgeGlow: true
+        }
+    };
+
+    let profile = PERF_PROFILES.balanced;
 
     const analysisCache = new Map();
     const bands = new Float32Array(BAND_COUNT);
@@ -17,28 +59,52 @@ Sago.Visualizer = (() => {
     const rays = [];
     const fractures = [];
     const ambient = [];
+    const rainDrops = [];
+    const rainSplashes = [];
 
     let mainCanvas = null;
     let mainCtx = null;
+    let observedContainer = null;
+    let resizeObserver = null;
     let fsCanvas = null;
     let fsCtx = null;
     let lastTarget = null;
     let mainW = 0, mainH = 0;
     let fsW = 0, fsH = 0;
+    let lastAttachCheckAt = 0;
 
     // Cached fullscreen cover epicenter (ZERO per-frame getBoundingClientRect reflow!)
     let fsCoverCache = null;
 
-    // Pre-rendered offscreen glow sprite (ZERO per-frame radial gradient allocations!)
+    // Pre-rendered offscreen glow sprite (128x128 bilinear GPU-friendly, zero per-frame gradient allocs!)
     let glowSprite = null;
     let glowSpriteKey = "";
 
-    let enabled = true;
+    // Cached derived palette colors + reusable frame/epicenter structs (zero per-frame GC churn!)
+    let derivedColorKey = "";
+    let cachedAccent = [125, 125, 136];
+    let cachedBright = [176, 176, 184];
+    let cachedHot = [224, 224, 232];
+    const mainEpicenter = { x: 0, y: 0, baseR: 28 };
+    const fsFallbackEpicenter = { x: 0, y: 0, baseR: 120 };
+    const liveFrameObj = { sub: 0, bass: 0, mid: 0, high: 0, energy: 0, kick: 0, snare: 0, piano: 0, drop: 0, anticipation: 0, bands: null };
+    let adaptiveThrottle = false;
+
+    let bassEnabled = true;
+    let rainEnabled = true;
+    let bassIntensityMult = 1.0;
+    let rainIntensityMult = 0.65;
+
     let rafId = 0;
     let lastFrameTime = 0;
     let isPageHidden = Boolean(document.hidden);
+    let consecutiveErrors = 0;
 
-    // --- Live WASAPI Bridge State (WS -> SSE -> Fetch -> CosmosAsync) ---
+    // --- Night Rain Physics State ---
+    let rainShiver = 0;
+    let rainGust = 0;
+
+    // --- Live WASAPI / PipeWire Bridge State (WS -> SSE -> Fetch -> CosmosAsync) ---
     let ws = null;
     let sse = null;
     let httpPollTimer = 0;
@@ -46,8 +112,10 @@ Sago.Visualizer = (() => {
     let bridgeMode = "";
     let bridgeRetryTimer = 0;
     let bridgeAttemptIdx = 0;
+    let bridgeCycleFailures = 0;
     let wsConnected = false;
     let wsLastPacketAt = 0;
+    let wsConnectedAt = 0;
     let wsLive = { sub: 0, bass: 0, mid: 0, high: 0, energy: 0, db: -60, kick: 0, snare: 0, piano: 0, drop: 0, bands: null };
 
     // --- Browser Loopback (Web Audio API) State ---
@@ -57,7 +125,6 @@ Sago.Visualizer = (() => {
     let loopbackFreqData = null;
     let loopbackPrevSpec = null;
     let loopbackActive = false;
-    let loopbackDeviceLabel = "";
     let lbFluxMean = 0.04;
     let lbMidFluxMean = 0.04;
     let lbShortEnergy = 0;
@@ -110,23 +177,63 @@ Sago.Visualizer = (() => {
         return a + (b - a) * t;
     }
 
-    function setSyncSource(next) {
-        if (syncSource === next) return;
-        syncSource = next;
+    function swapRemove(arr, idx) {
+        const last = arr.length - 1;
+        if (idx !== last) arr[idx] = arr[last];
+        arr.pop();
+    }
+
+    function pushCapped(arr, item, maxLen) {
+        if (maxLen <= 0) return;
+        if (arr.length >= maxLen) {
+            arr[Math.floor(Math.random() * arr.length)] = item;
+        } else {
+            arr.push(item);
+        }
+    }
+
+    function safeIsPlaying() {
+        try {
+            return typeof Spicetify?.Player?.isPlaying === "function" ? Boolean(Spicetify.Player.isPlaying()) : false;
+        } catch (e) {
+            return false;
+        }
+    }
+
+    function safeGetProgressSec() {
+        try {
+            const ms = typeof Spicetify?.Player?.getProgress === "function" ? Spicetify.Player.getProgress() : 0;
+            return Number.isFinite(ms) ? Math.max(0, ms) / 1000 : 0;
+        } catch (e) {
+            return 0;
+        }
+    }
+
+    function isAnyLayerEnabled() {
+        return bassEnabled || rainEnabled;
+    }
+
+    function notifyStatusListeners() {
         const info = getSyncStatus();
         statusListeners.forEach(fn => {
             try { fn(info); } catch (e) {}
         });
     }
 
+    function setSyncSource(next) {
+        if (syncSource === next) return;
+        syncSource = next;
+        notifyStatusListeners();
+    }
+
     function getSyncStatus() {
         if (syncSource === "wasapi") {
-            const tag = bridgeMode ? `LIVE ${bridgeMode.toUpperCase()}` : "LIVE WASAPI";
+            const tag = bridgeMode ? `LIVE ${bridgeMode.toUpperCase()}` : "LIVE SYNC";
             return { mode: "wasapi", synced: true, label: tag };
         }
         if (syncSource === "loopback") return { mode: "loopback", synced: true, label: "LOOPBACK" };
         if (syncSource === "spotify") return { mode: "spotify", synced: true, label: "SPOTIFY SYNC" };
-        return { mode: "standby", synced: false, label: "SYNC SETUP" };
+        return { mode: "standby", synced: false, label: Sago.Settings.t("syncStandby") };
     }
 
     function onStatusChange(fn) {
@@ -135,7 +242,7 @@ Sago.Visualizer = (() => {
 
     function initAmbient() {
         ambient.length = 0;
-        for (let i = 0; i < AMBIENT_COUNT; i++) {
+        for (let i = 0; i < profile.ambientCount; i++) {
             ambient.push({
                 x: Math.random(),
                 y: Math.random(),
@@ -148,12 +255,61 @@ Sago.Visualizer = (() => {
         }
     }
 
+    function initRainPool() {
+        rainDrops.length = 0;
+        for (let i = 0; i < profile.rainMax; i++) {
+            const near = i % 3 === 0;
+            rainDrops.push({
+                x: Math.random() * 1.16 - 0.08,
+                y: Math.random() * 1.15 - 0.15,
+                speed: near ? (0.014 + Math.random() * 0.008) : (0.008 + Math.random() * 0.005),
+                len: near ? (18 + Math.random() * 18) : (10 + Math.random() * 11),
+                groundY: 0.84 + Math.random() * 0.15,
+                phase: Math.random() * Math.PI * 2,
+                near
+            });
+        }
+        if (rainSplashes.length > profile.maxSplashes) {
+            rainSplashes.length = profile.maxSplashes;
+        }
+    }
+
+    function ensureMainCanvasAttached() {
+        if (!mainCanvas) return false;
+        if (mainCanvas.isConnected) return true;
+        const container = document.querySelector(".Root__top-container");
+        if (!container) return false;
+        container.prepend(mainCanvas);
+        if (resizeObserver && observedContainer !== container) {
+            try { resizeObserver.disconnect(); } catch (e) {}
+            try { resizeObserver.observe(container); } catch (e) {}
+            observedContainer = container;
+        }
+        sizeCanvas(mainCanvas, mainCtx, true);
+        return true;
+    }
+
+    function applyPerfProfile() {
+        const key = Sago.Settings.get("perfMode");
+        profile = PERF_PROFILES[key] || PERF_PROFILES.balanced;
+        if (shockwaves.length > profile.maxShockwaves) shockwaves.length = profile.maxShockwaves;
+        if (sparks.length > profile.maxSparks) sparks.length = profile.maxSparks;
+        if (rays.length > profile.maxRays) rays.length = profile.maxRays;
+        if (fractures.length > profile.maxFractures) fractures.length = profile.maxFractures;
+        initAmbient();
+        initRainPool();
+        resizeAll();
+    }
+
     function sizeCanvas(cvs, context, isMain) {
         if (!cvs || !context) return { w: 0, h: 0 };
-        // Behind 14px frosted glass (Main UI), 1x DPR looks identical and cuts GPU fill-rate by up to 75%!
-        const dpr = isMain ? 1 : Math.min(window.devicePixelRatio || 1, 1.25);
-        const w = cvs.clientWidth || window.innerWidth;
-        const h = cvs.clientHeight || window.innerHeight;
+        const rawDpr = window.devicePixelRatio || 1;
+        const dpr = isMain
+            ? Math.min(rawDpr, profile.mainDpr)
+            : Math.min(rawDpr, profile.fsDpr);
+        const w = cvs.clientWidth || window.innerWidth || 0;
+        const h = cvs.clientHeight || window.innerHeight || 0;
+        if (w < 2 || h < 2) return { w: 0, h: 0 };
         const tw = Math.max(1, Math.floor(w * dpr));
         const th = Math.max(1, Math.floor(h * dpr));
         if (cvs.width !== tw || cvs.height !== th) {
@@ -185,6 +341,7 @@ Sago.Visualizer = (() => {
     }
 
     function resizeAll() {
+        ensureMainCanvasAttached();
         sizeCanvas(mainCanvas, mainCtx, true);
         sizeCanvas(fsCanvas, fsCtx, false);
         refreshCoverCache();
@@ -196,23 +353,32 @@ Sago.Visualizer = (() => {
         glowSpriteKey = key;
         if (!glowSprite) {
             glowSprite = document.createElement("canvas");
-            glowSprite.width = 256;
-            glowSprite.height = 256;
+            glowSprite.width = 128;
+            glowSprite.height = 128;
         }
         const gctx = glowSprite.getContext("2d");
-        gctx.clearRect(0, 0, 256, 256);
-        const g = gctx.createRadialGradient(128, 128, 0, 128, 128, 128);
+        gctx.clearRect(0, 0, 128, 128);
+        const g = gctx.createRadialGradient(64, 64, 0, 64, 64, 64);
         g.addColorStop(0, `rgba(${hot[0]}, ${hot[1]}, ${hot[2]}, 0.92)`);
         g.addColorStop(0.24, `rgba(${bright[0]}, ${bright[1]}, ${bright[2]}, 0.56)`);
         g.addColorStop(0.58, `rgba(${accent[0]}, ${accent[1]}, ${accent[2]}, 0.20)`);
         g.addColorStop(1, `rgba(${accent[0]}, ${accent[1]}, ${accent[2]}, 0)`);
         gctx.fillStyle = g;
-        gctx.fillRect(0, 0, 256, 256);
+        gctx.fillRect(0, 0, 128, 128);
         return glowSprite;
     }
 
+    function updateDerivedColors(baseAccent) {
+        const key = `${baseAccent[0]},${baseAccent[1]},${baseAccent[2]}`;
+        if (key === derivedColorKey) return;
+        derivedColorKey = key;
+        cachedAccent = boostSaturation(baseAccent, 1.38);
+        cachedBright = liftColor(cachedAccent, 0.42);
+        cachedHot = liftColor(cachedAccent, 0.80);
+    }
+
     // =========================================================================
-    // LAYER 1A: LIVE WINDOWS WASAPI BRIDGE (WS -> SSE -> Fetch -> CosmosAsync)
+    // LAYER 1A: LIVE BRIDGE (Windows WASAPI / Linux PipeWire-Pulse on :29771)
     // =========================================================================
     function ingestBridgePayload(raw) {
         try {
@@ -220,13 +386,13 @@ Sago.Visualizer = (() => {
             if (!d || typeof d !== "object") return false;
             wsLastPacketAt = performance.now();
             wsConnected = true;
+            bridgeCycleFailures = 0;
             wsLive.sub = Number(d.s) || 0;
             wsLive.bass = Number(d.b) || 0;
             wsLive.mid = Number(d.m) || 0;
             wsLive.high = Number(d.h) || 0;
             wsLive.energy = Number(d.e) || 0;
             wsLive.db = Number.isFinite(Number(d.db)) ? Number(d.db) : -60;
-            // Drop events while window is hidden so Alt+Tab never bursts stale queued explosions!
             if (!isPageHidden) {
                 if (d.k > wsLive.kick) wsLive.kick = Number(d.k) || 0;
                 if (d.n > wsLive.snare) wsLive.snare = Number(d.n) || 0;
@@ -261,25 +427,48 @@ Sago.Visualizer = (() => {
             try { oldSse.onopen = oldSse.onmessage = oldSse.onerror = null; oldSse.close(); } catch (e) {}
         }
         wsConnected = false;
+        wsConnectedAt = 0;
         bridgeMode = "";
     }
 
-    function scheduleBridgeRetry(delayMs = 1800) {
-        if (bridgeRetryTimer || !enabled) return;
+    function advanceTransportAndRetry(baseDelayMs = 450) {
+        bridgeAttemptIdx++;
+        if (bridgeAttemptIdx % TRANSPORTS.length === 0) {
+            bridgeCycleFailures = Math.min(bridgeCycleFailures + 1, 6);
+        }
+        // Fast probe through the first full cycle; exponential backoff thereafter if bridge isn't running
+        const backoffMs = bridgeCycleFailures === 0
+            ? baseDelayMs
+            : Math.min(18000, 1500 * Math.pow(2, bridgeCycleFailures - 1));
+        scheduleBridgeRetry(backoffMs);
+    }
+
+    function scheduleBridgeRetry(delayMs = 1500) {
+        if (bridgeRetryTimer || !bassEnabled || loopbackActive || isPageHidden) return;
         bridgeRetryTimer = setTimeout(() => {
             bridgeRetryTimer = 0;
             connectWsBridge();
         }, delayMs);
     }
 
+    function nudgeBridgeReconnect(forceReset = false) {
+        if (!bassEnabled || loopbackActive) return;
+        const now = performance.now();
+        const fresh = wsConnected && (now - wsLastPacketAt < WS_FRESH_TIMEOUT_MS);
+        if (fresh && !forceReset) return;
+        teardownBridge();
+        bridgeAttemptIdx = 0;
+        bridgeCycleFailures = 0;
+        if (!isPageHidden) connectWsBridge();
+    }
+
     function startHttpPolling(useCosmos) {
         teardownBridge();
-        if (!enabled) return;
+        if (!bassEnabled || loopbackActive || isPageHidden) return;
         const url = `http://127.0.0.1:${BRIDGE_PORT}/state`;
         const cosmos = Spicetify.CosmosAsync || (typeof CosmosAsync !== "undefined" ? CosmosAsync : null);
         if (useCosmos && (!cosmos || typeof cosmos.get !== "function")) {
-            bridgeAttemptIdx++;
-            scheduleBridgeRetry(1400);
+            advanceTransportAndRetry(250);
             return;
         }
 
@@ -288,30 +477,22 @@ Sago.Visualizer = (() => {
         let announced = false;
 
         const pollOnce = async () => {
-            if (!enabled || isPageHidden || httpPollInFlight) return;
+            if (!bassEnabled || loopbackActive || isPageHidden || httpPollInFlight) return;
             httpPollInFlight = true;
-            let ac = null;
-            let tGuard = 0;
             try {
                 let data = null;
                 if (useCosmos) {
-                    const req = cosmos.get(url);
-                    const timeout = new Promise((_, rej) => { tGuard = setTimeout(() => rej(new Error("timeout")), 1200); });
-                    const res = await Promise.race([req, timeout]);
+                    const res = await cosmos.get(url);
                     data = res?.body ?? res;
                 } else {
-                    if (typeof AbortController === "function") {
-                        ac = new AbortController();
-                        tGuard = setTimeout(() => { try { ac.abort(); } catch (e) {} }, 1200);
-                    }
-                    const res = await fetch(url, ac ? { cache: "no-store", signal: ac.signal } : { cache: "no-store" });
+                    const res = await fetch(url, { cache: "no-store" });
                     if (res.ok) data = await res.json();
                 }
                 if (ingestBridgePayload(data)) {
                     failCount = 0;
                     if (!announced) {
                         announced = true;
-                        console.info(`[Sago UI] Live WASAPI bridge connected (${bridgeMode.toUpperCase()}).`);
+                        console.info(`[Sago UI] Live audio bridge connected (${bridgeMode.toUpperCase()}).`);
                     }
                 } else {
                     failCount++;
@@ -319,27 +500,24 @@ Sago.Visualizer = (() => {
             } catch (e) {
                 failCount++;
             } finally {
-                if (tGuard) clearTimeout(tGuard);
                 httpPollInFlight = false;
             }
 
-            if (failCount >= 3) {
+            if (failCount >= 2) {
                 teardownBridge();
-                bridgeAttemptIdx++;
-                scheduleBridgeRetry(900);
+                advanceTransportAndRetry(800);
             }
         };
 
         pollOnce();
-        httpPollTimer = setInterval(pollOnce, 18);
+        httpPollTimer = setInterval(pollOnce, 22);
     }
 
     function connectWsBridge() {
-        if (!enabled || wsConnected) return;
+        if (!bassEnabled || wsConnected || loopbackActive || isPageHidden) return;
         if (ws || sse || httpPollTimer) return;
 
-        const transports = ["ws-ip", "ws-host", "sse-ip", "sse-host", "fetch", "cosmos"];
-        const choice = transports[bridgeAttemptIdx % transports.length];
+        const choice = TRANSPORTS[bridgeAttemptIdx % TRANSPORTS.length];
 
         if (choice === "ws-ip" || choice === "ws-host") {
             const url = choice === "ws-ip" ? `ws://127.0.0.1:${BRIDGE_PORT}` : `ws://localhost:${BRIDGE_PORT}`;
@@ -349,18 +527,19 @@ Sago.Visualizer = (() => {
                 const failGuard = setTimeout(() => {
                     if (ws === socket && socket.readyState !== WebSocket.OPEN) {
                         teardownBridge();
-                        bridgeAttemptIdx++;
-                        scheduleBridgeRetry(350);
+                        advanceTransportAndRetry(400);
                     }
-                }, 1200);
+                }, 1500);
 
                 socket.onopen = () => {
                     clearTimeout(failGuard);
                     if (ws !== socket) return;
                     bridgeMode = "ws";
                     wsConnected = true;
-                    wsLastPacketAt = performance.now();
-                    console.info(`[Sago UI] Live WASAPI bridge connected (${url}).`);
+                    wsConnectedAt = performance.now();
+                    wsLastPacketAt = wsConnectedAt;
+                    bridgeCycleFailures = 0;
+                    console.info(`[Sago UI] Live audio bridge connected (${url}).`);
                 };
                 socket.onmessage = ev => {
                     if (ws !== socket) return;
@@ -370,46 +549,50 @@ Sago.Visualizer = (() => {
                 socket.onclose = () => {
                     clearTimeout(failGuard);
                     if (ws === socket) {
+                        const wasEstablished = wsConnected;
                         teardownBridge();
-                        bridgeAttemptIdx++;
-                        scheduleBridgeRetry(400);
+                        if (wasEstablished) {
+                            // Bridge restarted or Spotify reconnected: retry WS immediately first
+                            bridgeAttemptIdx = 0;
+                            bridgeCycleFailures = 0;
+                            scheduleBridgeRetry(600);
+                        } else {
+                            advanceTransportAndRetry(450);
+                        }
                     }
                 };
             } catch (e) {
                 teardownBridge();
-                bridgeAttemptIdx++;
-                scheduleBridgeRetry(250);
+                advanceTransportAndRetry(350);
             }
             return;
         }
 
-        if (choice === "sse-ip" || choice === "sse-host") {
+        if (choice === "sse-ip") {
             if (typeof EventSource !== "function") {
-                bridgeAttemptIdx++;
-                scheduleBridgeRetry(150);
+                advanceTransportAndRetry(200);
                 return;
             }
-            const url = choice === "sse-ip"
-                ? `http://127.0.0.1:${BRIDGE_PORT}/events`
-                : `http://localhost:${BRIDGE_PORT}/events`;
+            const url = `http://127.0.0.1:${BRIDGE_PORT}/events`;
             try {
                 const es = new EventSource(url);
                 sse = es;
                 const failGuard = setTimeout(() => {
                     if (sse === es && !wsConnected) {
                         teardownBridge();
-                        bridgeAttemptIdx++;
-                        scheduleBridgeRetry(350);
+                        advanceTransportAndRetry(450);
                     }
-                }, 1400);
+                }, 1600);
 
                 es.onopen = () => {
                     clearTimeout(failGuard);
                     if (sse !== es) return;
                     bridgeMode = "sse";
                     wsConnected = true;
-                    wsLastPacketAt = performance.now();
-                    console.info(`[Sago UI] Live WASAPI bridge connected (SSE: ${url}).`);
+                    wsConnectedAt = performance.now();
+                    wsLastPacketAt = wsConnectedAt;
+                    bridgeCycleFailures = 0;
+                    console.info(`[Sago UI] Live audio bridge connected (SSE: ${url}).`);
                 };
                 es.onmessage = ev => {
                     if (sse !== es) return;
@@ -419,14 +602,12 @@ Sago.Visualizer = (() => {
                     clearTimeout(failGuard);
                     if (sse === es) {
                         teardownBridge();
-                        bridgeAttemptIdx++;
-                        scheduleBridgeRetry(400);
+                        advanceTransportAndRetry(500);
                     }
                 };
             } catch (e) {
                 teardownBridge();
-                bridgeAttemptIdx++;
-                scheduleBridgeRetry(250);
+                advanceTransportAndRetry(350);
             }
             return;
         }
@@ -439,11 +620,10 @@ Sago.Visualizer = (() => {
     }
 
     // =========================================================================
-    // LAYER 1B: OPTIONAL IN-BROWSER LOOPBACK (Stereo Mix / VB-Cable)
+    // LAYER 1B: OPTIONAL IN-BROWSER LOOPBACK (Stereo Mix / PipeWire Monitor)
     // =========================================================================
     function stopLoopback() {
         loopbackActive = false;
-        loopbackDeviceLabel = "";
         if (loopbackStream) {
             loopbackStream.getTracks().forEach(t => { try { t.stop(); } catch (e) {} });
             loopbackStream = null;
@@ -460,11 +640,13 @@ Sago.Visualizer = (() => {
     async function toggleLoopback() {
         if (loopbackActive) {
             stopLoopback();
-            Spicetify.showNotification?.("Live audio loopback stopped.");
+            Spicetify.showNotification?.(Sago.Settings.t("loopbackStopped"));
+            notifyStatusListeners();
+            if (bassEnabled) nudgeBridgeReconnect(true);
             return false;
         }
         if (!navigator.mediaDevices?.getUserMedia) {
-            Spicetify.showNotification?.("Audio input capture is not supported in this client.", true);
+            Spicetify.showNotification?.(Sago.Settings.t("loopbackUnsupported"), true);
             return false;
         }
         try {
@@ -473,7 +655,7 @@ Sago.Visualizer = (() => {
             if (navigator.mediaDevices.enumerateDevices) {
                 const devices = await navigator.mediaDevices.enumerateDevices();
                 const inputs = devices.filter(d => d.kind === "audioinput");
-                const match = inputs.find(d => /stereo mix|karışım|karisim|what u hear|loopback|cable output|voicemeeter|wave out|monitor|virtual/i.test(d.label || ""));
+                const match = inputs.find(d => /stereo mix|karışım|karisim|what u hear|loopback|blackhole|cable output|voicemeeter|wave out|monitor|virtual/i.test(d.label || ""));
                 if (match) {
                     preferredId = match.deviceId;
                     preferredLabel = match.label || "Loopback";
@@ -491,18 +673,21 @@ Sago.Visualizer = (() => {
             analyser.smoothingTimeConstant = 0.36;
             source.connect(analyser);
 
+            teardownBridge();
             loopbackStream = stream;
             loopbackCtx = ctx;
             loopbackAnalyser = analyser;
             loopbackFreqData = new Uint8Array(analyser.frequencyBinCount);
             loopbackPrevSpec = new Float32Array(analyser.frequencyBinCount);
             loopbackActive = true;
-            loopbackDeviceLabel = preferredLabel || (stream.getAudioTracks()[0]?.label || "Audio In");
-            Spicetify.showNotification?.(`Live audio connected: ${loopbackDeviceLabel}`);
+            const label = preferredLabel || (stream.getAudioTracks()[0]?.label || "Audio In");
+            if (!bassEnabled) Sago.Settings.set("bassTheme", true);
+            Spicetify.showNotification?.(`${Sago.Settings.t("loopbackConnected")}${label}`);
+            notifyStatusListeners();
             return true;
         } catch (err) {
             stopLoopback();
-            Spicetify.showNotification?.("Could not open loopback input. Click SYNC SETUP for the Windows WASAPI installer.", true);
+            Spicetify.showNotification?.(Sago.Settings.t("loopbackFailed"), true);
             return false;
         }
     }
@@ -674,8 +859,12 @@ Sago.Visualizer = (() => {
     }
 
     function getCurrentTrackUri() {
-        const item = Spicetify.Player.data?.item;
-        return item?.uri || item?.metadata?.uri || "";
+        try {
+            const item = Spicetify.Player?.data?.item;
+            return item?.uri || item?.metadata?.uri || "";
+        } catch (e) {
+            return "";
+        }
     }
 
     async function fetchSpotifyAnalysis(uri) {
@@ -718,9 +907,9 @@ Sago.Visualizer = (() => {
         compiledTrack = null;
         lastPosSec = -1;
         nextImpactIdx = 0;
-        let uri = getCurrentTrackUri();
-        if (!uri && retry < 4) {
-            setTimeout(() => { if (token === analysisToken) loadTrackAnalysis(retry + 1); }, 220);
+        const uri = getCurrentTrackUri();
+        if (!uri && retry < 6) {
+            setTimeout(() => { if (token === analysisToken) loadTrackAnalysis(retry + 1); }, 260);
             return;
         }
         if (!uri || !uri.includes("spotify:track:")) return;
@@ -798,7 +987,7 @@ Sago.Visualizer = (() => {
     }
 
     // =========================================================================
-    // VISUAL ENGINE: ULTRA-FAST GPU-CLEAN EXPLOSIONS + MELODIC PULSES
+    // VISUAL ENGINE: NIGHT RAIN + GPU-CLEAN BATCHED EXPLOSIONS + MELODIC PULSES
     // =========================================================================
     function liftColor(rgb, amount) {
         return [
@@ -821,38 +1010,61 @@ Sago.Visualizer = (() => {
         if (inFullscreen) {
             if (!fsCoverCache) refreshCoverCache();
             if (fsCoverCache) return fsCoverCache;
-            return { x: w * 0.34, y: h * 0.5, baseR: Math.min(w, h) * 0.22 };
+            fsFallbackEpicenter.x = w * 0.34;
+            fsFallbackEpicenter.y = h * 0.5;
+            fsFallbackEpicenter.baseR = Math.min(w, h) * 0.22;
+            return fsFallbackEpicenter;
         }
-        return { x: w * 0.5, y: h * 0.54, baseR: 28 };
+        mainEpicenter.x = w * 0.5;
+        mainEpicenter.y = h * 0.54;
+        mainEpicenter.baseR = 28;
+        return mainEpicenter;
     }
 
-    function triggerKickExplosion(strength, w, h, inFullscreen, isDrop, now) {
+    function spawnRainSplash(xNorm, yNorm, w, h, strength = 1) {
+        if (profile.maxSplashes <= 0) return;
+        pushCapped(rainSplashes, {
+            x: xNorm * w,
+            y: yNorm * h,
+            r: 1.5,
+            maxR: (7 + Math.random() * 11) * (0.8 + strength * 0.45),
+            speed: 0.55 + Math.random() * 0.38,
+            alpha: clamp(0.16 + strength * 0.14, 0.12, 0.36)
+        }, profile.maxSplashes);
+    }
+
+    function triggerKickExplosion(rawStrength, w, h, inFullscreen, isDrop, now) {
+        const strength = clamp(rawStrength * bassIntensityMult, 0.24, 1.25);
         const ep = getEpicenter(w, h, inFullscreen);
         const maxR = Math.hypot(w, h) * (isDrop ? 0.74 : 0.52);
 
-        // Rapid-fire discipline for back-to-back rap kicks (prevents muddy visual pileup!)
+        if (rainEnabled) {
+            rainShiver = Math.min(1, Math.max(rainShiver, isDrop ? 0.95 : strength * 0.52));
+            rainGust = Math.min(1, Math.max(rainGust, isDrop ? 0.85 : strength * 0.36));
+            if (profile.maxSplashes > 0 && (isDrop || strength > 0.55)) {
+                spawnRainSplash(0.15 + Math.random() * 0.70, 0.86 + Math.random() * 0.11, w, h, strength);
+            }
+        }
+
         const rapid = !isDrop && (now - lastKickVisualAt < 230);
         lastKickVisualAt = now;
 
-        // Crisp concentric shockwave ring (every rapid kick gets its own razor-clean distinct ring!)
-        if (shockwaves.length >= MAX_SHOCKWAVES) shockwaves.shift();
-        shockwaves.push({
+        pushCapped(shockwaves, {
             x: ep.x,
             y: ep.y,
             r: ep.baseR * (rapid ? 0.96 : 0.88),
             maxR: rapid ? maxR * 0.86 : maxR,
             speed: (isDrop ? 17.5 : (rapid ? 14.5 : 11.5)) + strength * (isDrop ? 9.0 : 6.0),
             drag: isDrop ? 0.968 : 0.960,
-            alpha: clamp((isDrop ? 0.88 : (rapid ? 0.56 : 0.64)) + strength * 0.22, 0.4, 0.95),
+            alpha: clamp((isDrop ? 0.88 : (rapid ? 0.56 : 0.64)) + strength * 0.22, 0.35, 0.95),
             lineWidth: isDrop ? (inFullscreen ? 3.8 : 5.2) : (inFullscreen ? 2.0 : 3.2),
             isDrop,
             soft: false,
             chromatic: isDrop ? 4.5 : (strength > 0.72 && !rapid ? 2.0 : 0)
-        });
+        }, profile.maxShockwaves);
 
-        if (isDrop) {
-            if (shockwaves.length >= MAX_SHOCKWAVES) shockwaves.shift();
-            shockwaves.push({
+        if (isDrop && profile.maxShockwaves >= 6) {
+            pushCapped(shockwaves, {
                 x: ep.x,
                 y: ep.y,
                 r: ep.baseR * 0.56,
@@ -864,15 +1076,14 @@ Sago.Visualizer = (() => {
                 isDrop: false,
                 soft: false,
                 chromatic: 2.2
-            });
+            }, profile.maxShockwaves);
         }
 
-        // Volumetric radial shatter rays (budgeted cleanly on rapid kicks)
-        const rayCount = isDrop ? 16 : (rapid ? 2 : (strength > 0.60 ? 6 : 3));
+        const budgetScale = (profile === PERF_PROFILES.potato ? 0.45 : (profile === PERF_PROFILES.cinematic ? 1.15 : 0.9)) * (adaptiveThrottle ? 0.6 : 1.0);
+        const rayCount = Math.max(1, Math.round((isDrop ? 12 : (rapid ? 2 : (strength > 0.60 ? 5 : 3))) * budgetScale));
         for (let i = 0; i < rayCount; i++) {
-            if (rays.length >= MAX_RAYS) rays.shift();
             const angle = (Math.PI * 2 * i) / Math.max(1, rayCount) + Math.random() * 0.45;
-            rays.push({
+            pushCapped(rays, {
                 x: ep.x,
                 y: ep.y,
                 angle,
@@ -883,21 +1094,19 @@ Sago.Visualizer = (() => {
                 life: 1,
                 decay: isDrop ? (0.028 + Math.random() * 0.015) : (0.044 + Math.random() * 0.022),
                 hot: isDrop || Math.random() > 0.5
-            });
+            }, profile.maxRays);
         }
 
-        // Explosive motion-trail ember shards (throttled neatly if pool is already lively)
-        const poolRatio = sparks.length / MAX_SPARKS;
-        let sparkCount = isDrop ? 42 : Math.round((rapid ? 6 : 10) + strength * (rapid ? 8 : 16));
-        if (!isDrop && poolRatio > 0.65) sparkCount = Math.max(4, Math.round(sparkCount * 0.45));
+        const poolRatio = sparks.length / Math.max(1, profile.maxSparks);
+        let sparkCount = Math.round((isDrop ? 28 : ((rapid ? 5 : 9) + strength * (rapid ? 7 : 13))) * budgetScale);
+        if (!isDrop && poolRatio > 0.65) sparkCount = Math.max(3, Math.round(sparkCount * 0.45));
 
         for (let i = 0; i < sparkCount; i++) {
-            if (sparks.length >= MAX_SPARKS) sparks.shift();
             const angle = Math.random() * Math.PI * 2;
             const spd = (isDrop ? 8.0 : 4.2) + Math.random() * (isDrop ? 16.5 : 9.5) * (0.55 + strength * 0.6);
             const sx = ep.x + Math.cos(angle) * ep.baseR * (0.82 + Math.random() * 0.25);
             const sy = ep.y + Math.sin(angle) * ep.baseR * (0.82 + Math.random() * 0.25);
-            sparks.push({
+            pushCapped(sparks, {
                 x: sx, y: sy, px: sx, py: sy,
                 vx: Math.cos(angle) * spd,
                 vy: Math.sin(angle) * spd,
@@ -907,21 +1116,19 @@ Sago.Visualizer = (() => {
                 life: 1,
                 decay: isDrop ? (0.015 + Math.random() * 0.014) : (0.024 + Math.random() * 0.020),
                 tier: isDrop && Math.random() > 0.35 ? 2 : (Math.random() > 0.55 ? 1 : 0)
-            });
+            }, profile.maxSparks);
         }
 
-        // Controlled core flash (doesn't blind on rapid hits)
         coreFlash = Math.min(isDrop ? 1.0 : 0.72, Math.max(coreFlash, isDrop ? 0.96 : (rapid ? strength * 0.42 : strength * 0.56)));
-        if (inFullscreen && (isDrop || (!rapid && strength > 0.72))) {
+        if (inFullscreen && profile !== PERF_PROFILES.potato && (isDrop || (!rapid && strength > 0.72))) {
             shakePower = Math.min(1, Math.max(shakePower, isDrop ? 0.92 : strength * 0.34));
         }
     }
 
-    function triggerPianoRipple(strength, w, h, inFullscreen) {
+    function triggerPianoRipple(rawStrength, w, h, inFullscreen) {
+        const strength = clamp(rawStrength * bassIntensityMult, 0.18, 1.1);
         const ep = getEpicenter(w, h, inFullscreen);
-        // Graceful, crystalline melodic ripple for piano / classical / acoustic note attacks!
-        if (shockwaves.length >= MAX_SHOCKWAVES) shockwaves.shift();
-        shockwaves.push({
+        pushCapped(shockwaves, {
             x: ep.x,
             y: ep.y,
             r: ep.baseR * 0.95,
@@ -933,38 +1140,37 @@ Sago.Visualizer = (() => {
             isDrop: false,
             soft: true,
             chromatic: 0
-        });
+        }, profile.maxShockwaves);
 
-        const count = Math.round(4 + strength * 6);
+        const count = Math.max(2, Math.round((4 + strength * 6) * (profile === PERF_PROFILES.potato ? 0.5 : 1)));
         for (let i = 0; i < count; i++) {
-            if (sparks.length >= MAX_SPARKS) sparks.shift();
             const angle = Math.random() * Math.PI * 2;
             const spd = 2.0 + Math.random() * 4.5 * strength;
             const sx = ep.x + Math.cos(angle) * ep.baseR * (0.9 + Math.random() * 0.25);
             const sy = ep.y + Math.sin(angle) * ep.baseR * (0.9 + Math.random() * 0.25);
-            sparks.push({
+            pushCapped(sparks, {
                 x: sx, y: sy, px: sx, py: sy,
                 vx: Math.cos(angle) * spd,
                 vy: Math.sin(angle) * spd - 0.6,
                 drag: 0.945,
-                gravity: -0.015, // Gentle upward float like illuminated dust on piano notes
+                gravity: -0.015,
                 size: 1.0 + Math.random() * 1.1,
                 life: 0.9,
                 decay: 0.018 + Math.random() * 0.015,
                 tier: 1
-            });
+            }, profile.maxSparks);
         }
         coreFlash = Math.min(0.45, Math.max(coreFlash, strength * 0.28));
     }
 
-    function triggerSnareCrack(strength, w, h, inFullscreen) {
+    function triggerSnareCrack(rawStrength, w, h, inFullscreen) {
+        const strength = clamp(rawStrength * bassIntensityMult, 0.2, 1.15);
         const ep = getEpicenter(w, h, inFullscreen);
-        const count = Math.round(2 + strength * 4);
+        const count = Math.max(1, Math.round((2 + strength * 4) * (profile === PERF_PROFILES.potato ? 0.5 : 1)));
         for (let i = 0; i < count; i++) {
-            if (fractures.length >= MAX_FRACTURES) fractures.shift();
             const angle = Math.random() * Math.PI * 2;
             const dist = ep.baseR * (0.98 + Math.random() * 0.75) + Math.random() * Math.min(w, h) * 0.12;
-            fractures.push({
+            pushCapped(fractures, {
                 x: ep.x + Math.cos(angle) * dist,
                 y: ep.y + Math.sin(angle) * dist,
                 angle: angle + (Math.random() - 0.5) * 0.8,
@@ -972,16 +1178,110 @@ Sago.Visualizer = (() => {
                 life: 1,
                 decay: 0.062 + Math.random() * 0.032,
                 width: 1.0 + strength * 1.2
-            });
+            }, profile.maxFractures);
+        }
+    }
+
+    // =========================================================================
+    // "GECE YAĞMURU" (NIGHT RAIN & STREET MIST) — 2-Call Batched Zero-Alloc
+    // =========================================================================
+    function drawNightRainAndMist(ctx, dtScale, w, h, t, accent, bright, hot, inFullscreen) {
+        if (!rainEnabled) return;
+        if (!rainDrops.length) initRainPool();
+        if (!rainDrops.length) return;
+
+        const activeCount = Math.max(8, Math.round(rainDrops.length * rainIntensityMult));
+        const audioReactive = bassEnabled && syncSource !== "standby";
+        const speedBoost = audioReactive ? (1 + subLevel * 0.26 + energyLevel * 0.18 + rainGust * 0.35) : 1.0;
+        const slantRatio = 0.13 + Math.sin(t * 0.22) * 0.025 + (audioReactive ? rainGust * 0.09 : 0);
+        const shiverAmp = audioReactive ? (rainShiver * (inFullscreen ? 2.6 : 2.0)) : 0;
+
+        if (profile !== PERF_PROFILES.potato && !adaptiveThrottle) {
+            const sprite = ensureGlowSprite(accent, bright, hot);
+            const fogAlpha = clamp((0.055 + rainIntensityMult * 0.045 + (audioReactive ? bassLevel * 0.045 : 0)) * (inFullscreen ? 0.85 : 1.1), 0, 0.16);
+            const driftA = Math.sin(t * 0.14) * w * 0.14;
+            ctx.save();
+            ctx.globalAlpha *= fogAlpha;
+            ctx.drawImage(sprite, -w * 0.12 + driftA, h * 0.68, w * 1.24, h * 0.42);
+            ctx.restore();
+        }
+
+        const visMult = (0.55 + rainIntensityMult * 0.65) * (inFullscreen ? 0.92 : 1.24);
+        const lightLift = audioReactive ? (pianoPulse * 0.12 + beatPulse * 0.08) : 0;
+        const farAlpha = clamp((0.12 + lightLift) * visMult, 0.06, 0.34);
+        const nearAlpha = clamp((0.22 + lightLift * 1.3) * visMult, 0.10, 0.48);
+
+        ctx.lineCap = "round";
+        ctx.strokeStyle = `rgba(${accent[0]}, ${accent[1]}, ${accent[2]}, ${farAlpha.toFixed(3)})`;
+        ctx.lineWidth = 1.05;
+        ctx.beginPath();
+
+        for (let i = 0; i < activeCount; i++) {
+            const d = rainDrops[i];
+            if (d.near) continue;
+            d.y += d.speed * speedBoost * dtScale;
+            d.x += d.speed * slantRatio * speedBoost * dtScale;
+            if (d.y > 1.06 || d.x > 1.10) {
+                d.y = -0.06 - Math.random() * 0.08;
+                d.x = Math.random() * 1.16 - 0.14;
+            }
+            const jx = shiverAmp > 0.05 ? Math.sin(t * 42 + d.phase) * shiverAmp * 0.6 : 0;
+            const px = d.x * w + jx;
+            const py = d.y * h;
+            const len = d.len * (1 + (audioReactive ? beatPulse * 0.22 : 0));
+            ctx.moveTo(px, py);
+            ctx.lineTo(px + len * slantRatio, py + len);
+        }
+        ctx.stroke();
+
+        ctx.strokeStyle = `rgba(${bright[0]}, ${bright[1]}, ${bright[2]}, ${nearAlpha.toFixed(3)})`;
+        ctx.lineWidth = inFullscreen ? 1.3 : 1.45;
+        ctx.beginPath();
+
+        for (let i = 0; i < activeCount; i++) {
+            const d = rainDrops[i];
+            if (!d.near) continue;
+            d.y += d.speed * speedBoost * dtScale;
+            d.x += d.speed * slantRatio * speedBoost * dtScale;
+            if (d.y >= d.groundY || d.x > 1.10) {
+                if (d.y >= d.groundY && d.x > 0.02 && d.x < 0.98 && Math.random() < 0.28) {
+                    spawnRainSplash(d.x, d.groundY, w, h, 0.6 + (audioReactive ? beatPulse * 0.6 : 0));
+                }
+                d.y = -0.08 - Math.random() * 0.10;
+                d.x = Math.random() * 1.16 - 0.14;
+            }
+            const jx = shiverAmp > 0.05 ? Math.sin(t * 48 + d.phase) * shiverAmp : 0;
+            const px = d.x * w + jx;
+            const py = d.y * h;
+            const len = d.len * (1 + (audioReactive ? beatPulse * 0.28 + rainGust * 0.18 : 0));
+            ctx.moveTo(px, py);
+            ctx.lineTo(px + len * slantRatio, py + len);
+        }
+        ctx.stroke();
+
+        if (rainSplashes.length > 0) {
+            ctx.lineWidth = 1.0;
+            ctx.strokeStyle = `rgba(${bright[0]}, ${bright[1]}, ${bright[2]}, ${clamp(0.22 * visMult, 0.08, 0.38).toFixed(3)})`;
+            ctx.beginPath();
+            for (let i = rainSplashes.length - 1; i >= 0; i--) {
+                const sp = rainSplashes[i];
+                sp.r += sp.speed * dtScale;
+                if (sp.r >= sp.maxR) {
+                    swapRemove(rainSplashes, i);
+                    continue;
+                }
+                ctx.moveTo(sp.x + sp.r, sp.y);
+                ctx.ellipse(sp.x, sp.y, sp.r, sp.r * 0.23, 0, 0, Math.PI * 2);
+            }
+            ctx.stroke();
         }
     }
 
     function drawReactiveBackdrop(ctx, w, h, ep, accent, bright, hot, inFullscreen) {
         const sprite = ensureGlowSprite(accent, bright, hot);
-        const pulse = beatPulse * 0.65 + dropPulse * 0.85 + pianoPulse * 0.35 + subLevel * 0.40;
-        const boost = inFullscreen ? 0.92 : 1.28;
+        const pulse = (beatPulse * 0.65 + dropPulse * 0.85 + pianoPulse * 0.35 + subLevel * 0.40) * bassIntensityMult;
+        const boost = (inFullscreen ? 0.92 : 1.28) * clamp(0.65 + bassIntensityMult * 0.35, 0.7, 1.35);
 
-        // 1. Pre-rendered glow sprite blit (ZERO gradient allocation, blazing fast!)
         const coreR = (ep.baseR * 1.55 + Math.max(w, h) * (0.22 + pulse * 0.22)) * (1 - chargeLevel * 0.16);
         const coreAlpha = clamp((0.05 + energyLevel * 0.14 + beatPulse * 0.22 + pianoPulse * 0.12 + coreFlash * 0.38) * boost, 0, 0.78);
         if (coreAlpha > 0.015) {
@@ -991,7 +1291,6 @@ Sago.Visualizer = (() => {
             ctx.restore();
         }
 
-        // 2. Pre-drop inward charge ring
         if (chargeLevel > 0.06) {
             const r = ep.baseR * (2.1 - chargeLevel * 1.05);
             ctx.strokeStyle = `rgba(${hot[0]}, ${hot[1]}, ${hot[2]}, ${(chargeLevel * 0.42).toFixed(3)})`;
@@ -1001,28 +1300,24 @@ Sago.Visualizer = (() => {
             ctx.stroke();
         }
 
-        // 3. Perimeter kinetic edge glow (replaces expensive CSS box-shadow repaints!)
-        const edgePower = clamp(beatPulse * 0.58 + dropPulse * 0.92 + pianoPulse * 0.24 + bassLevel * 0.18, 0, 1);
-        if (edgePower > 0.04) {
-            const alpha = clamp(edgePower * (inFullscreen ? 0.20 : 0.38), 0, 0.48);
-            const band = Math.round(Math.min(w, h) * (inFullscreen ? 0.05 : 0.08) * (0.7 + edgePower * 0.6));
-            ctx.save();
-            ctx.globalAlpha *= alpha;
-            // Blit stretched edge sprites along top/bottom/sides -> 0 gradient creation!
-            ctx.drawImage(sprite, -w * 0.2, h - band * 2.2, w * 1.4, band * 4.4);
-            ctx.drawImage(sprite, -w * 0.2, -band * 2.2, w * 1.4, band * 4.4);
-            if (!inFullscreen) {
-                ctx.drawImage(sprite, -band * 2.4, -h * 0.1, band * 4.8, h * 1.2);
-                ctx.drawImage(sprite, w - band * 2.4, -h * 0.1, band * 4.8, h * 1.2);
+        if (profile.edgeGlow && !adaptiveThrottle) {
+            const edgePower = clamp((beatPulse * 0.58 + dropPulse * 0.92 + pianoPulse * 0.24 + bassLevel * 0.18) * bassIntensityMult, 0, 1);
+            if (edgePower > 0.06) {
+                const alpha = clamp(edgePower * (inFullscreen ? 0.18 : 0.34), 0, 0.44);
+                const band = Math.round(Math.min(w, h) * (inFullscreen ? 0.045 : 0.068) * (0.7 + edgePower * 0.5));
+                ctx.save();
+                ctx.globalAlpha *= alpha;
+                ctx.drawImage(sprite, -w * 0.12, h - band * 1.9, w * 1.24, band * 3.8);
+                ctx.drawImage(sprite, -w * 0.12, -band * 1.9, w * 1.24, band * 3.8);
+                ctx.restore();
             }
-            ctx.restore();
         }
     }
 
     function drawFullscreenCoverCorona(ctx, ep, accent, bright, hot, t) {
         if (energyLevel < 0.015 && beatPulse < 0.015 && pianoPulse < 0.015) return;
-        const segments = 48;
-        const baseR = ep.baseR * (1.03 + beatPulse * 0.075 + dropPulse * 0.11 + pianoPulse * 0.03);
+        const segments = profile.coronaSegments;
+        const baseR = ep.baseR * (1.03 + (beatPulse * 0.075 + dropPulse * 0.11 + pianoPulse * 0.03) * bassIntensityMult);
 
         ctx.beginPath();
         for (let i = 0; i <= segments; i++) {
@@ -1031,7 +1326,7 @@ Sago.Visualizer = (() => {
             const bandIdx = Math.floor((idx / segments) * BAND_COUNT) % BAND_COUNT;
             const mirrorIdx = bandIdx < BAND_COUNT / 2 ? bandIdx : BAND_COUNT - 1 - bandIdx;
             const bVal = smoothBands[mirrorIdx] || 0;
-            const spike = bVal * (24 + beatPulse * 30 + dropPulse * 42 + pianoPulse * 16);
+            const spike = bVal * (24 + beatPulse * 30 + dropPulse * 42 + pianoPulse * 16) * bassIntensityMult;
             const r = baseR + spike;
             const px = ep.x + Math.cos(angle) * r;
             const py = ep.y + Math.sin(angle) * r;
@@ -1053,33 +1348,30 @@ Sago.Visualizer = (() => {
             sw.speed *= Math.pow(sw.drag, dtScale);
             const progress = sw.r / sw.maxR;
             if (progress >= 1 || sw.speed < 0.35) {
-                shockwaves.splice(i, 1);
+                swapRemove(shockwaves, i);
                 continue;
             }
 
             const fade = Math.pow(1 - progress, sw.soft ? 1.35 : 1.6);
             const a = sw.alpha * fade;
 
-            // Chromatic split ghost ring on drops/heavy kicks
-            if (sw.chromatic > 0 && fade > 0.14) {
+            if (sw.chromatic > 0 && fade > 0.24 && profile !== PERF_PROFILES.potato && !adaptiveThrottle) {
                 const offset = sw.chromatic * (1 - progress * 0.5);
                 ctx.beginPath();
                 ctx.arc(sw.x - offset, sw.y, sw.r + offset * 0.5, 0, Math.PI * 2);
-                ctx.strokeStyle = `rgba(${accent[0]}, ${accent[1]}, ${accent[2]}, ${(a * 0.42).toFixed(3)})`;
+                ctx.strokeStyle = `rgba(${accent[0]}, ${accent[1]}, ${accent[2]}, ${(a * 0.40).toFixed(3)})`;
                 ctx.lineWidth = Math.max(1, sw.lineWidth * 0.65);
                 ctx.stroke();
             }
 
-            // Soft luminous halo ring (fast pure arc stroke, zero gradient allocation!)
-            if (!sw.soft) {
+            if (!sw.soft && fade > 0.22 && profile !== PERF_PROFILES.potato && !adaptiveThrottle) {
                 ctx.beginPath();
                 ctx.arc(sw.x, sw.y, sw.r, 0, Math.PI * 2);
-                ctx.strokeStyle = `rgba(${bright[0]}, ${bright[1]}, ${bright[2]}, ${(a * 0.22).toFixed(3)})`;
-                ctx.lineWidth = (sw.isDrop ? 18 : 10) * (1 - progress * 0.5);
+                ctx.strokeStyle = `rgba(${bright[0]}, ${bright[1]}, ${bright[2]}, ${(a * 0.20).toFixed(3)})`;
+                ctx.lineWidth = (sw.isDrop ? 10 : 6) * (1 - progress * 0.5);
                 ctx.stroke();
             }
 
-            // Razor-sharp leading shock front
             ctx.beginPath();
             ctx.arc(sw.x, sw.y, sw.r, 0, Math.PI * 2);
             const col = sw.soft ? bright : hot;
@@ -1089,80 +1381,106 @@ Sago.Visualizer = (() => {
         }
     }
 
+    // Batched shatter rays (4 stroke calls max instead of up to 36)
     function drawShatterRays(ctx, dtScale, bright, hot) {
         if (!rays.length) return;
-        ctx.lineCap = "round";
         for (let i = rays.length - 1; i >= 0; i--) {
             const r = rays[i];
             r.innerR += r.speed * dtScale;
             r.speed *= Math.pow(0.952, dtScale);
             r.life -= r.decay * dtScale;
-            if (r.life <= 0) {
-                rays.splice(i, 1);
-                continue;
-            }
-            const cos = Math.cos(r.angle);
-            const sin = Math.sin(r.angle);
-            const x0 = r.x + cos * r.innerR;
-            const y0 = r.y + sin * r.innerR;
-            const len = r.length * (0.35 + r.life * 0.85);
-            const col = r.hot ? hot : bright;
+            if (r.life <= 0) swapRemove(rays, i);
+        }
+        if (!rays.length) return;
 
-            ctx.strokeStyle = `rgba(${col[0]}, ${col[1]}, ${col[2]}, ${(r.life * 0.72).toFixed(3)})`;
-            ctx.lineWidth = r.width * (0.45 + r.life * 0.7);
+        ctx.lineCap = "round";
+        const passes = [
+            { col: bright, hotFlag: false, hi: false, alpha: 0.24, width: 1.1 },
+            { col: bright, hotFlag: false, hi: true, alpha: 0.56, width: 1.6 },
+            { col: hot, hotFlag: true, hi: false, alpha: 0.30, width: 1.3 },
+            { col: hot, hotFlag: true, hi: true, alpha: 0.68, width: 2.1 }
+        ];
+        for (let p = 0; p < passes.length; p++) {
+            const pass = passes[p];
+            let hasAny = false;
             ctx.beginPath();
-            ctx.moveTo(x0, y0);
-            ctx.lineTo(x0 + cos * len, y0 + sin * len);
-            ctx.stroke();
+            for (let i = 0; i < rays.length; i++) {
+                const r = rays[i];
+                if (r.hot !== pass.hotFlag || (r.life >= 0.48) !== pass.hi) continue;
+                const cos = Math.cos(r.angle);
+                const sin = Math.sin(r.angle);
+                const x0 = r.x + cos * r.innerR;
+                const y0 = r.y + sin * r.innerR;
+                const len = r.length * (0.35 + r.life * 0.85);
+                ctx.moveTo(x0, y0);
+                ctx.lineTo(x0 + cos * len, y0 + sin * len);
+                hasAny = true;
+            }
+            if (hasAny) {
+                ctx.strokeStyle = `rgba(${pass.col[0]}, ${pass.col[1]}, ${pass.col[2]}, ${pass.alpha})`;
+                ctx.lineWidth = pass.width;
+                ctx.stroke();
+            }
         }
     }
 
+    // Batched snare fractures (2 stroke calls max instead of up to 24)
     function drawSnareFractures(ctx, dtScale, hot) {
         if (!fractures.length) return;
-        ctx.lineCap = "round";
         for (let i = fractures.length - 1; i >= 0; i--) {
             const f = fractures[i];
             f.life -= f.decay * dtScale;
-            if (f.life <= 0) {
-                fractures.splice(i, 1);
-                continue;
-            }
-            const half = f.len * 0.5 * (1.2 - f.life * 0.35);
-            const dx = Math.cos(f.angle) * half;
-            const dy = Math.sin(f.angle) * half;
-            ctx.strokeStyle = `rgba(${hot[0]}, ${hot[1]}, ${hot[2]}, ${(f.life * 0.76).toFixed(3)})`;
-            ctx.lineWidth = f.width * f.life;
+            if (f.life <= 0) swapRemove(fractures, i);
+        }
+        if (!fractures.length) return;
+
+        ctx.lineCap = "round";
+        for (let hi = 0; hi <= 1; hi++) {
+            let hasAny = false;
             ctx.beginPath();
-            ctx.moveTo(f.x - dx, f.y - dy);
-            ctx.lineTo(f.x + dx, f.y + dy);
-            ctx.stroke();
+            for (let i = 0; i < fractures.length; i++) {
+                const f = fractures[i];
+                if ((f.life >= 0.45 ? 1 : 0) !== hi) continue;
+                const half = f.len * 0.5 * (1.2 - f.life * 0.35);
+                const dx = Math.cos(f.angle) * half;
+                const dy = Math.sin(f.angle) * half;
+                ctx.moveTo(f.x - dx, f.y - dy);
+                ctx.lineTo(f.x + dx, f.y + dy);
+                hasAny = true;
+            }
+            if (hasAny) {
+                ctx.strokeStyle = `rgba(${hot[0]}, ${hot[1]}, ${hot[2]}, ${hi ? 0.68 : 0.28})`;
+                ctx.lineWidth = hi ? 1.6 : 1.0;
+                ctx.stroke();
+            }
         }
     }
 
+    // Batched ambient + sparks (max 6 stroke calls instead of up to 220!)
     function drawSparksAndAmbient(ctx, dtScale, w, h, t, playing, accent, bright, hot, inFullscreen) {
         const sizeBoost = inFullscreen ? 1 : 1.35;
         const driftMult = playing ? 0.65 + energyLevel * 2.0 + beatPulse * 2.4 + highLevel * 1.3 : 0.30;
 
-        // Batched ambient ash/ember field
-        ctx.fillStyle = `rgba(${bright[0]}, ${bright[1]}, ${bright[2]}, ${(0.24 + highLevel * 0.28 + beatPulse * 0.16).toFixed(3)})`;
-        ctx.beginPath();
-        for (let i = 0; i < ambient.length; i++) {
-            const p = ambient[i];
-            p.x += (p.vx + Math.sin(t * 0.6 + p.phase) * 0.00007) * driftMult * dtScale;
-            p.y += p.vy * driftMult * dtScale;
-            if (p.y < -0.02) { p.y = 1.02; p.x = Math.random(); }
-            if (p.x < -0.02) p.x = 1.02;
-            if (p.x > 1.02) p.x = -0.02;
-            const rad = p.size * sizeBoost * (0.85 + beatPulse * 0.32);
-            const px = p.x * w;
-            const py = p.y * h;
-            ctx.moveTo(px + rad, py);
-            ctx.arc(px, py, rad, 0, Math.PI * 2);
+        if (ambient.length > 0) {
+            ctx.fillStyle = `rgba(${bright[0]}, ${bright[1]}, ${bright[2]}, ${(0.22 + highLevel * 0.28 + beatPulse * 0.16).toFixed(3)})`;
+            ctx.beginPath();
+            for (let i = 0; i < ambient.length; i++) {
+                const p = ambient[i];
+                p.x += (p.vx + Math.sin(t * 0.6 + p.phase) * 0.00007) * driftMult * dtScale;
+                p.y += p.vy * driftMult * dtScale;
+                if (p.y < -0.02) { p.y = 1.02; p.x = Math.random(); }
+                if (p.x < -0.02) p.x = 1.02;
+                if (p.x > 1.02) p.x = -0.02;
+                const rad = p.size * sizeBoost * (0.85 + beatPulse * 0.32);
+                const px = p.x * w;
+                const py = p.y * h;
+                ctx.moveTo(px + rad, py);
+                ctx.arc(px, py, rad, 0, Math.PI * 2);
+            }
+            ctx.fill();
         }
-        ctx.fill();
 
         if (!sparks.length) return;
-        ctx.lineCap = "round";
         for (let i = sparks.length - 1; i >= 0; i--) {
             const s = sparks[i];
             s.px = s.x;
@@ -1173,17 +1491,42 @@ Sago.Visualizer = (() => {
             s.vx *= d;
             s.vy = s.vy * d + s.gravity * dtScale;
             s.life -= s.decay * dtScale;
-            if (s.life <= 0) {
-                sparks.splice(i, 1);
-                continue;
-            }
-            const col = s.tier === 2 && s.life > 0.5 ? hot : (s.tier >= 1 && s.life > 0.32 ? bright : accent);
-            ctx.strokeStyle = `rgba(${col[0]}, ${col[1]}, ${col[2]}, ${clamp(s.life * 0.90, 0, 0.94).toFixed(3)})`;
-            ctx.lineWidth = s.size * sizeBoost * (0.45 + s.life * 0.72);
+            if (s.life <= 0) swapRemove(sparks, i);
+        }
+        if (!sparks.length) return;
+
+        ctx.lineCap = "round";
+        // 5 visual buckets covering hot/bright/accent × high/mid/low life
+        const buckets = [
+            { col: accent, alpha: 0.26, lw: 1.25 * sizeBoost },
+            { col: accent, alpha: 0.58, lw: 1.65 * sizeBoost },
+            { col: bright, alpha: 0.44, lw: 1.50 * sizeBoost },
+            { col: bright, alpha: 0.76, lw: 1.95 * sizeBoost },
+            { col: hot, alpha: 0.88, lw: 2.35 * sizeBoost }
+        ];
+
+        for (let b = 0; b < buckets.length; b++) {
+            const bk = buckets[b];
+            let hasAny = false;
             ctx.beginPath();
-            ctx.moveTo(s.px, s.py);
-            ctx.lineTo(s.x, s.y);
-            ctx.stroke();
+            for (let i = 0; i < sparks.length; i++) {
+                const s = sparks[i];
+                let idx;
+                if (s.tier === 2 && s.life > 0.50) idx = 4;
+                else if (s.tier >= 1 && s.life > 0.55) idx = 3;
+                else if (s.tier >= 1 && s.life > 0.30) idx = 2;
+                else if (s.life > 0.42) idx = 1;
+                else idx = 0;
+                if (idx !== b) continue;
+                ctx.moveTo(s.px, s.py);
+                ctx.lineTo(s.x, s.y);
+                hasAny = true;
+            }
+            if (hasAny) {
+                ctx.strokeStyle = `rgba(${bk.col[0]}, ${bk.col[1]}, ${bk.col[2]}, ${bk.alpha})`;
+                ctx.lineWidth = bk.lw;
+                ctx.stroke();
+            }
         }
     }
 
@@ -1191,13 +1534,12 @@ Sago.Visualizer = (() => {
     // MAIN 60FPS RENDER & SYNC LOOP
     // =========================================================================
     function drawFrame(now) {
-        if (!enabled) {
+        if (!isAnyLayerEnabled()) {
             rafId = 0;
             return;
         }
         rafId = requestAnimationFrame(drawFrame);
 
-        // Skip rendering completely when minimized/covered -> zero Alt+Tab debt!
         if (isPageHidden) {
             lastFrameTime = 0;
             wsLive.kick = 0;
@@ -1210,8 +1552,21 @@ Sago.Visualizer = (() => {
         const rawDt = lastFrameTime ? (now - lastFrameTime) : 16.67;
         lastFrameTime = now;
 
-        // Clean recovery after Alt+Tab pause (>120ms gap): flush stale queued spikes!
-        if (rawDt > 120) {
+        // Periodically self-heal mainCanvas if Spotify React remounts .Root__top-container
+        if (now - lastAttachCheckAt > 1500) {
+            lastAttachCheckAt = now;
+            ensureMainCanvasAttached();
+        }
+
+        // Watchdog: if WS/SSE stays silently dead > 3.8s, cleanly tear down & reconnect!
+        if (bassEnabled && !loopbackActive && wsConnected && (now - wsLastPacketAt > WS_STALE_RECONNECT_MS)) {
+            teardownBridge();
+            bridgeAttemptIdx = 0;
+            bridgeCycleFailures = 0;
+            scheduleBridgeRetry(400);
+        }
+
+        if (rawDt > 260) {
             wsLive.kick = 0;
             wsLive.snare = 0;
             wsLive.piano = 0;
@@ -1219,9 +1574,11 @@ Sago.Visualizer = (() => {
             return;
         }
 
-        const dtMs = clamp(rawDt, 4, 42);
+        const dtMs = clamp(rawDt, 4, 34);
         avgFrameMs = avgFrameMs * 0.92 + dtMs * 0.08;
         smoothFps = Math.round(1000 / Math.max(1, avgFrameMs));
+        if (!adaptiveThrottle && avgFrameMs > 23.0) adaptiveThrottle = true;
+        else if (adaptiveThrottle && avgFrameMs < 18.5) adaptiveThrottle = false;
         const dtScale = dtMs / 16.6667;
         const t = now / 1000;
 
@@ -1240,60 +1597,62 @@ Sago.Visualizer = (() => {
             sparks.length = 0;
             rays.length = 0;
             fractures.length = 0;
+            rainSplashes.length = 0;
             lastTarget = activeCanvas;
             if (inFullscreen) refreshCoverCache();
         }
 
-        const w = inFullscreen ? (fsW || sizeCanvas(fsCanvas, fsCtx, false).w) : (mainW || sizeCanvas(mainCanvas, mainCtx, true).w);
-        const h = inFullscreen ? fsH : mainH;
-        if (w < 10 || h < 10) return;
+        let w = inFullscreen ? fsW : mainW;
+        let h = inFullscreen ? fsH : mainH;
+        if (w < 10 || h < 10) {
+            const sized = sizeCanvas(activeCanvas, ctx, !inFullscreen);
+            w = sized.w;
+            h = sized.h;
+            if (w < 10 || h < 10) return;
+        }
 
         try {
-            const playing = typeof Spicetify.Player.isPlaying === "function" ? Spicetify.Player.isPlaying() : false;
-            const posSec = (Spicetify.Player.getProgress?.() || 0) / 1000;
+            const playing = safeIsPlaying();
+            const posSec = safeGetProgressSec();
 
             let frame = null;
-            const wsFresh = wsConnected && (now - wsLastPacketAt < 900);
-
-            // Watchdog: recover automatically from half-open/zombie sockets or missed retries
-            if (wsConnected && (now - wsLastPacketAt > 2600)) {
-                teardownBridge();
-                bridgeAttemptIdx = 0;
-                scheduleBridgeRetry(250);
-            } else if (!ws && !sse && !httpPollTimer && !bridgeRetryTimer) {
-                scheduleBridgeRetry(400);
-            }
-
-            if (wsFresh) {
-                setSyncSource("wasapi");
-                frame = {
-                    sub: wsLive.sub,
-                    bass: wsLive.bass,
-                    mid: wsLive.mid,
-                    high: wsLive.high,
-                    energy: wsLive.energy,
-                    kick: wsLive.kick,
-                    snare: wsLive.snare,
-                    piano: wsLive.piano,
-                    drop: wsLive.drop,
-                    anticipation: 0,
-                    bands: wsLive.bands
-                };
-                wsLive.kick = 0;
-                wsLive.snare = 0;
-                wsLive.piano = 0;
-                wsLive.drop = 0;
-            } else if (loopbackActive) {
-                setSyncSource("loopback");
-                frame = sampleLoopback(now);
-            } else if (compiledTrack) {
-                setSyncSource("spotify");
-                frame = playing ? sampleSpotifyTimeline(posSec) : null;
+            if (bassEnabled) {
+                const wsFresh = wsConnected && (now - wsLastPacketAt < WS_FRESH_TIMEOUT_MS);
+                if (wsFresh) {
+                    setSyncSource("wasapi");
+                    liveFrameObj.sub = wsLive.sub;
+                    liveFrameObj.bass = wsLive.bass;
+                    liveFrameObj.mid = wsLive.mid;
+                    liveFrameObj.high = wsLive.high;
+                    liveFrameObj.energy = wsLive.energy;
+                    liveFrameObj.kick = wsLive.kick;
+                    liveFrameObj.snare = wsLive.snare;
+                    liveFrameObj.piano = wsLive.piano;
+                    liveFrameObj.drop = wsLive.drop;
+                    liveFrameObj.anticipation = 0;
+                    liveFrameObj.bands = wsLive.bands;
+                    frame = liveFrameObj;
+                    wsLive.kick = 0;
+                    wsLive.snare = 0;
+                    wsLive.piano = 0;
+                    wsLive.drop = 0;
+                } else if (loopbackActive) {
+                    setSyncSource("loopback");
+                    frame = sampleLoopback(now);
+                } else if (compiledTrack) {
+                    setSyncSource("spotify");
+                    frame = playing ? sampleSpotifyTimeline(posSec) : null;
+                } else {
+                    setSyncSource("standby");
+                }
             } else {
                 setSyncSource("standby");
             }
 
-            if (frame && playing) {
+            // Accept live bridge/loopback audio even if Spicetify.Player.isPlaying() briefly lags during startup
+            const hasLiveAudio = Boolean(frame && (playing || ((syncSource === "wasapi" || syncSource === "loopback") && (frame.energy > 0.015 || frame.kick > 0 || frame.piano > 0))));
+
+            if (bassEnabled && hasLiveAudio) {
                 const attackA = clamp(0.68 * dtScale, 0, 1);
                 const decayA = clamp(0.18 * dtScale, 0, 1);
                 subLevel = frame.sub > subLevel ? lerp(subLevel, frame.sub, attackA) : lerp(subLevel, frame.sub, decayA);
@@ -1354,10 +1713,14 @@ Sago.Visualizer = (() => {
             snarePulse *= Math.pow(0.76, dtScale);
             pianoPulse *= Math.pow(0.86, dtScale);
             coreFlash *= Math.pow(0.81, dtScale);
+            rainShiver *= Math.pow(0.80, dtScale);
+            rainGust *= Math.pow(0.92, dtScale);
             if (beatPulse < 0.004) beatPulse = 0;
             if (dropPulse < 0.004) dropPulse = 0;
             if (pianoPulse < 0.004) pianoPulse = 0;
             if (coreFlash < 0.004) coreFlash = 0;
+            if (rainShiver < 0.005) rainShiver = 0;
+            if (rainGust < 0.005) rainGust = 0;
 
             if (shakePower > 0.01) {
                 const amp = shakePower * 5.5;
@@ -1371,13 +1734,17 @@ Sago.Visualizer = (() => {
             }
 
             const palette = Sago.Engine.getPalette();
-            const accent = boostSaturation(palette.accent, 1.38);
-            const bright = liftColor(accent, 0.42);
-            const hot = liftColor(accent, 0.80);
+            updateDerivedColors(palette.accent);
+            const accent = cachedAccent;
+            const bright = cachedBright;
+            const hot = cachedHot;
             const ep = getEpicenter(w, h, inFullscreen);
 
             ctx.clearRect(0, 0, w, h);
-            if (introAttenuation < 0.03) return;
+            if (introAttenuation < 0.03) {
+                consecutiveErrors = 0;
+                return;
+            }
 
             ctx.save();
             ctx.globalAlpha = introAttenuation;
@@ -1385,29 +1752,45 @@ Sago.Visualizer = (() => {
                 ctx.translate(shakeX, shakeY);
             }
 
-            drawReactiveBackdrop(ctx, w, h, ep, accent, bright, hot, inFullscreen);
-
-            ctx.globalCompositeOperation = "lighter";
-            if (inFullscreen) {
-                drawFullscreenCoverCorona(ctx, ep, accent, bright, hot, t);
+            if (rainEnabled) {
+                drawNightRainAndMist(ctx, dtScale, w, h, t, accent, bright, hot, inFullscreen);
             }
-            drawShockwaves(ctx, dtScale, accent, bright, hot);
-            drawShatterRays(ctx, dtScale, bright, hot);
-            drawSnareFractures(ctx, dtScale, hot);
-            drawSparksAndAmbient(ctx, dtScale, w, h, t, playing, accent, bright, hot, inFullscreen);
+
+            if (bassEnabled) {
+                drawReactiveBackdrop(ctx, w, h, ep, accent, bright, hot, inFullscreen);
+                ctx.globalCompositeOperation = "lighter";
+                if (inFullscreen) {
+                    drawFullscreenCoverCorona(ctx, ep, accent, bright, hot, t);
+                }
+                drawShockwaves(ctx, dtScale, accent, bright, hot);
+                drawShatterRays(ctx, dtScale, bright, hot);
+                drawSnareFractures(ctx, dtScale, hot);
+                drawSparksAndAmbient(ctx, dtScale, w, h, t, hasLiveAudio || playing, accent, bright, hot, inFullscreen);
+            }
 
             ctx.restore();
+            consecutiveErrors = 0;
         } catch (error) {
-            console.warn("[Sago UI] Visualizer stopped after error:", error);
-            setEnabled(false);
+            consecutiveErrors++;
+            if (consecutiveErrors === 1) {
+                console.warn("[Sago UI] Visualizer frame error (retrying):", error);
+            }
+            if (consecutiveErrors >= 25) {
+                console.warn("[Sago UI] Visualizer paused after repeated errors:", error);
+                if (rafId) {
+                    cancelAnimationFrame(rafId);
+                    rafId = 0;
+                }
+            }
         }
     }
 
     function getTelemetry() {
         return {
-            synced: syncSource !== "standby",
+            synced: bassEnabled && syncSource !== "standby",
             source: syncSource,
             transport: bridgeMode,
+            intensityMult: bassIntensityMult,
             sub: subLevel,
             bass: bassLevel,
             mid: midLevel,
@@ -1425,34 +1808,33 @@ Sago.Visualizer = (() => {
         return {
             fps: smoothFps,
             frameMs: Number(avgFrameMs.toFixed(2)),
+            perfMode: Sago.Settings.get("perfMode"),
             source: syncSource,
             transport: bridgeMode || "none",
             db: wsLive.db,
             shockwaves: shockwaves.length,
             sparks: sparks.length,
             rays: rays.length,
+            rain: rainEnabled ? Math.round(rainDrops.length * rainIntensityMult) : 0,
             counts: { kicks: kickCount, piano: pianoCount, drops: dropCount }
         };
     }
 
-    function setEnabled(next) {
-        enabled = Boolean(next);
-        if (mainCanvas) mainCanvas.classList.toggle("hidden", !enabled);
-        if (fsCanvas) fsCanvas.classList.toggle("hidden", !enabled);
-        if (enabled) {
-            resizeAll();
-            bridgeAttemptIdx = 0;
-            connectWsBridge();
-            lastFrameTime = 0;
-            if (!rafId) rafId = requestAnimationFrame(drawFrame);
-        } else {
-            if (rafId) {
-                cancelAnimationFrame(rafId);
-                rafId = 0;
+    function syncLayerStates() {
+        const active = isAnyLayerEnabled();
+        ensureMainCanvasAttached();
+        if (mainCanvas) mainCanvas.classList.toggle("hidden", !active);
+        if (fsCanvas) fsCanvas.classList.toggle("hidden", !active);
+
+        if (bassEnabled) {
+            bridgeCycleFailures = 0;
+            if (!loopbackActive && !wsConnected) {
+                bridgeAttemptIdx = 0;
+                connectWsBridge();
             }
+        } else {
             teardownBridge();
-            if (mainCtx && mainCanvas) mainCtx.clearRect(0, 0, mainW || mainCanvas.width, mainH || mainCanvas.height);
-            if (fsCtx && fsCanvas) fsCtx.clearRect(0, 0, fsW || fsCanvas.width, fsH || fsCanvas.height);
+            if (loopbackActive) stopLoopback();
             shockwaves.length = 0;
             sparks.length = 0;
             rays.length = 0;
@@ -1461,19 +1843,57 @@ Sago.Visualizer = (() => {
             dropPulse = 0;
             pianoPulse = 0;
             energyLevel = 0;
+            setSyncSource("standby");
         }
+
+        if (rainEnabled) {
+            if (!rainDrops.length) initRainPool();
+        } else {
+            rainSplashes.length = 0;
+            rainShiver = 0;
+            rainGust = 0;
+        }
+
+        if (active) {
+            consecutiveErrors = 0;
+            resizeAll();
+            lastFrameTime = 0;
+            if (!rafId) rafId = requestAnimationFrame(drawFrame);
+        } else {
+            if (rafId) {
+                cancelAnimationFrame(rafId);
+                rafId = 0;
+            }
+            if (mainCtx && mainCanvas) mainCtx.clearRect(0, 0, mainW || mainCanvas.width, mainH || mainCanvas.height);
+            if (fsCtx && fsCanvas) fsCtx.clearRect(0, 0, fsW || fsCanvas.width, fsH || fsCanvas.height);
+        }
+    }
+
+    function setEnabled(next) {
+        bassEnabled = Boolean(next);
+        syncLayerStates();
     }
 
     function attachFullscreenCanvas(cvs) {
         fsCanvas = cvs;
         fsCtx = cvs ? cvs.getContext("2d") : null;
         if (fsCanvas) {
-            fsCanvas.classList.toggle("hidden", !enabled);
+            if (!rainDrops.length) initRainPool();
+            if (!ambient.length) initAmbient();
+            fsCanvas.classList.toggle("hidden", !isAnyLayerEnabled());
             sizeCanvas(fsCanvas, fsCtx, false);
         }
     }
 
     async function init() {
+        bassEnabled = Boolean(Sago.Settings.get("bassTheme"));
+        rainEnabled = Boolean(Sago.Settings.get("nightRain"));
+        bassIntensityMult = (Number(Sago.Settings.get("bassIntensity")) || 100) / 100;
+        rainIntensityMult = (Number(Sago.Settings.get("rainIntensity")) || 65) / 100;
+        profile = PERF_PROFILES[Sago.Settings.get("perfMode")] || PERF_PROFILES.balanced;
+        initAmbient();
+        initRainPool();
+
         let container = document.querySelector(".Root__top-container");
         while (!container) {
             await new Promise(resolve => setTimeout(resolve, 100));
@@ -1485,39 +1905,95 @@ Sago.Visualizer = (() => {
         mainCtx = mainCanvas.getContext("2d");
         if (!mainCtx) return;
 
-        initAmbient();
         container.prepend(mainCanvas);
-        resizeAll();
+        observedContainer = container;
+        applyPerfProfile();
+
         window.addEventListener("resize", resizeAll);
         if (typeof ResizeObserver === "function") {
-            new ResizeObserver(resizeAll).observe(container);
+            resizeObserver = new ResizeObserver(resizeAll);
+            resizeObserver.observe(container);
         }
 
         document.addEventListener("visibilitychange", () => {
             isPageHidden = Boolean(document.hidden);
             if (!isPageHidden) {
                 lastFrameTime = 0;
+                consecutiveErrors = 0;
                 wsLive.kick = 0;
                 wsLive.snare = 0;
                 wsLive.piano = 0;
                 wsLive.drop = 0;
-                if (enabled && (!wsConnected || (performance.now() - wsLastPacketAt > 1500))) {
-                    teardownBridge();
-                    bridgeAttemptIdx = 0;
-                    connectWsBridge();
+                ensureMainCanvasAttached();
+                resizeAll();
+                if (isAnyLayerEnabled() && !rafId) {
+                    rafId = requestAnimationFrame(drawFrame);
                 }
+                if (bassEnabled && !loopbackActive) {
+                    nudgeBridgeReconnect(false);
+                }
+            }
+        });
+
+        window.addEventListener("focus", () => {
+            if (isPageHidden) isPageHidden = Boolean(document.hidden);
+            ensureMainCanvasAttached();
+            if (isAnyLayerEnabled() && !rafId) {
+                consecutiveErrors = 0;
+                lastFrameTime = 0;
+                rafId = requestAnimationFrame(drawFrame);
+            }
+            if (bassEnabled && !loopbackActive) {
+                nudgeBridgeReconnect(false);
             }
         });
 
         Spicetify.Player.addEventListener("songchange", () => {
             setTimeout(() => loadTrackAnalysis(0), 80);
+            if (bassEnabled && !loopbackActive) nudgeBridgeReconnect(false);
+            if (isAnyLayerEnabled() && !rafId) {
+                consecutiveErrors = 0;
+                lastFrameTime = 0;
+                rafId = requestAnimationFrame(drawFrame);
+            }
         });
+
+        Spicetify.Player.addEventListener("onplaypause", () => {
+            if (safeIsPlaying() && bassEnabled && !loopbackActive) {
+                nudgeBridgeReconnect(false);
+            }
+        });
+
         Sago.Settings.onChange((name, val) => {
-            if (name === "bassTheme") setEnabled(val);
+            if (name === "bassTheme") {
+                bassEnabled = Boolean(val);
+                syncLayerStates();
+            } else if (name === "nightRain") {
+                rainEnabled = Boolean(val);
+                syncLayerStates();
+            } else if (name === "bassIntensity") {
+                bassIntensityMult = (Number(val) || 100) / 100;
+            } else if (name === "rainIntensity") {
+                rainIntensityMult = (Number(val) || 65) / 100;
+            } else if (name === "perfMode") {
+                applyPerfProfile();
+            } else if (name === "language") {
+                notifyStatusListeners();
+            }
         });
 
         loadTrackAnalysis(0);
-        setEnabled(Sago.Settings.get("bassTheme"));
+        syncLayerStates();
+        // Post-hydration safety pass after Spotify finishes initial layout
+        setTimeout(() => {
+            ensureMainCanvasAttached();
+            resizeAll();
+            if (isAnyLayerEnabled() && !rafId) {
+                lastFrameTime = 0;
+                rafId = requestAnimationFrame(drawFrame);
+            }
+            if (bassEnabled && !loopbackActive) nudgeBridgeReconnect(false);
+        }, 700);
     }
 
     return {
@@ -1525,10 +2001,12 @@ Sago.Visualizer = (() => {
         setEnabled,
         attachFullscreenCanvas,
         refreshCoverCache,
+        nudgeBridgeReconnect,
         getTelemetry,
         getSyncStatus,
         getDebugStats,
         onStatusChange,
-        toggleLoopback
+        toggleLoopback,
+        compileTrackTimeline
     };
 })();

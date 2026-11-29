@@ -5,74 +5,908 @@ const Sago = {};
 // === settings.js ===
 Sago.Settings = (() => {
     const KEYS = {
+        language: "sago_lang",
+        perfMode: "sago_perf_mode",
+        blurPx: "sago_blur_px",
+        colorMode: "sago_color_mode",
+        classicPreset: "sago_classic_preset",
         bassTheme: "sago_bass_theme",
-        trackIntro: "sago_track_intro"
+        bassIntensity: "sago_bass_intensity",
+        nightRain: "sago_night_rain",
+        rainIntensity: "sago_rain_intensity",
+        trackIntro: "sago_track_intro",
+        introDuration: "sago_intro_duration",
+        fsClock: "sago_fs_clock"
     };
 
+    const detectedLang = /^tr\b/i.test(navigator.language || navigator.userLanguage || "") ? "tr" : "en";
+
+    const DEFAULTS = {
+        language: detectedLang,
+        perfMode: "balanced",       // "potato" | "balanced" | "cinematic"
+        blurPx: 14,                 // 0 .. 28
+        colorMode: "adaptive",      // "adaptive" | "classic"
+        classicPreset: "pesimist",  // "pesimist" | "fogslate" | "amberash" | "crimsonmist"
+        bassTheme: true,
+        bassIntensity: 100,         // 40 .. 150 (%)
+        nightRain: true,
+        rainIntensity: 65,          // 25 .. 100 (%)
+        trackIntro: true,
+        introDuration: 4.4,         // 2.5 .. 7.0 (sec)
+        fsClock: true
+    };
+
+    const VALID_ENUMS = {
+        language: ["tr", "en"],
+        perfMode: ["potato", "balanced", "cinematic"],
+        colorMode: ["adaptive", "classic"],
+        classicPreset: ["pesimist", "fogslate", "amberash", "crimsonmist"]
+    };
+
+    const NUM_RANGES = {
+        blurPx: [0, 28],
+        bassIntensity: [40, 150],
+        rainIntensity: [25, 100],
+        introDuration: [2.5, 7.0]
+    };
+
+    const STRINGS = {
+        tr: {
+            topbarSettings: "Sago Ayarlar (Alt+S)",
+            topbarFocus: "Sago Odak Modu (Alt+F)",
+            settingsTitle: "Sago UI — Minimal Ayarlar",
+            settingsSubtitle: "Karanlık, sisli ve müzikle nefes alan atmosfer kontrolü",
+            secPerformance: "Performans & Cam Yüzey",
+            perfLabel: "Performans Seviyesi",
+            perfHint: "Parçacık bütçesini, çözünürlük çarpanını (DPR) ve arka plan efektlerini ayarlar",
+            perfPotato: "Patates PC",
+            perfBalanced: "Dengeli",
+            perfCinematic: "Sinematik",
+            blurLabel: "Cam Bulanıklığı (Blur)",
+            blurOff: "Kapalı (0px)",
+            secPalette: "Renk & Sis Paleti",
+            colorModeLabel: "Renk Modu",
+            colorAdaptive: "Albüm Kapağına Uyumlu",
+            colorClassic: "Sabit Klasik Sago",
+            presetPesimist: "Pesimist Gri-Siyah",
+            presetFogslate: "Gece Sisi (Arduvaz)",
+            presetAmberash: "Soluk Kehribar & Kül",
+            presetCrimsonmist: "Bordo Gölge",
+            secAtmosphere: "Ses Tepkisi & Atmosfer",
+            bassThemeLabel: "Bass Patlama Motoru",
+            bassThemeHint: "Şok dalgası halkaları, kor kıvılcımlar ve 3D kapak darbesi",
+            bassIntensityLabel: "Patlama & Vuruş Şiddeti",
+            nightRainLabel: "Gece Yağmuru Atmosferi",
+            nightRainHint: "Karanlık yağmur çizgileri ve bass ile hafifçe titreşen sokak sisi",
+            rainIntensityLabel: "Yağmur Yoğunluğu",
+            secIntroFocus: "Şarkı Geçişi & Odak Modu",
+            trackIntroLabel: "Sinematik Şarkı Geçişi (Track Intro)",
+            trackIntroHint: "Şarkı değişiminde kinetik tipografi ve kapak sahnesi",
+            introDurLabel: "Track Intro Süresi",
+            fsClockLabel: "Odak Modu Gece Saati",
+            fsClockHint: "Alt+F sol üst köşede soluk gece saati gösterimi",
+            btnPreviewIntro: "Intro Önizle",
+            btnSyncSetup: "Ses Köprüsü Kurulumu",
+            btnResetDefaults: "Varsayılanlar",
+            notifReset: "Sago UI ayarları varsayılana döndürüldü.",
+            syncStandby: "SYNC KURULUM",
+            loopbackStart: "Loopback",
+            loopbackStop: "Durdur",
+            loopbackStopped: "Canlı ses girişi kapatıldı.",
+            loopbackUnsupported: "Ses girişi bu istemcide desteklenmiyor.",
+            loopbackConnected: "Canlı ses bağlı: ",
+            loopbackFailed: "Loopback aygıtı açılamadı. Ses Köprüsü Kurulumu'nu kullanın.",
+            unknownTrack: "Bilinmeyen parça",
+            unknownArtist: "Bilinmeyen sanatçı",
+            noLyrics: "♪  Enstrümantal / Söz bulunamadı",
+            lyricsLoading: "Sözler aranıyor…",
+            clickToSeek: "Bu satıra sarmak için tıkla",
+            fsClose: "Kapat (Esc)",
+            fsSettings: "Ayarlar (Alt+S)",
+            fsPrev: "Önceki",
+            fsPlayPause: "Oynat / Duraklat (Space)",
+            fsNext: "Sonraki",
+            fsShuffle: "Karıştır (S)",
+            fsRepeat: "Tekrarla (R)",
+            fsLike: "Beğenilenlere Ekle / Çıkar (L)",
+            fsMute: "Sesi Kapat / Aç (M)",
+            fsBassShort: "Bass Motoru",
+            fsRainShort: "Gece Yağmuru",
+            fsIntroShort: "Şarkı Girişi",
+            fsShortcutsTitle: "Kısayollar: Space Oynat/Duraklat · ←/→ ±5sn · ↑/↓ Ses · M Sessiz · L Beğen · S Karıştır · R Tekrar · I Intro · G Yağmur",
+            hudOn: "AÇIK",
+            hudOff: "KAPALI",
+            hudShuffle: "Karıştır",
+            hudRepeatOff: "Tekrar: KAPALI",
+            hudRepeatAll: "Tekrar: TÜMÜ",
+            hudRepeatOne: "Tekrar: TEK",
+            hudMuted: "Sessiz",
+            hudVol: "Ses",
+            introKicker: "ŞİMDİ ÇALIYOR",
+            introLiveStream: "CANLI AKIŞ",
+            introDurPrefix: "SÜRE",
+            introMicro1: "SAGO // OTURUM",
+            introMicro3: "DERİNDEN DİNLE",
+            introMicro4Fallback: "VAROLUŞ",
+            introMicro5: "SESSİZLİĞİ KUCAKLA",
+            introMicro6: "GECE SİSİ",
+            introMicro7Fallback: "MELANKOLİ",
+            introMicro8: "ŞİMDİ ÇALIYOR",
+            introMicro9: "ODAK",
+            introMicro10: "DİNGİNLİK",
+            syncModalTitle: "Sago UI — İzole Canlı Ses Köprüsü Kurulumu",
+            syncModalSubtitle: "%100 yerel (127.0.0.1:29771) · 0ms gecikme · Sadece Spotify sesini dinler",
+            syncModalDesc: "Spotify yeni masaüstü sürümlerinde bulut audio-analysis servisini kapattı. Sadece Spotify sesine kilitlenen gerçek zamanlı patlamalar için işletim sistemine uygun kurulumu kullanabilirsin:",
+            syncTabWin: "Windows 10/11 (WASAPI)",
+            syncTabLinux: "Linux (PipeWire / Pulse)",
+            syncTabMac: "macOS (BlackHole)",
+            syncInstallLabel: "Tek Satırlık Sessiz Kurulum & Otomatik Başlatma:",
+            syncUninstallLabel: "İstediğin Zaman Kaldırma Komutu:",
+            syncCopyInstall: "Kurulum Komutunu Kopyala",
+            syncCopyUninstall: "Kaldırma Komutunu Kopyala",
+            syncUseLoopback: "Tarayıcı Loopback Bağla (Stereo Mix / Monitor)",
+            syncNoteWin: "Yönetici (UAC) izni istemez, siyah pencere açmaz, Spotify kapalıyken %0.0 CPU uyku modunda bekler.",
+            syncNoteLinux: "Standart Python 3 + pactl/parec ile sadece Spotify sink-input akışını izole dinler (harici pip paketi gerekmez).",
+            syncNoteMac: "macOS'ta BlackHole (2ch) sanal ses aygıtını kurup Multi-Output Device oluşturduktan sonra aşağıdaki 'Tarayıcı Loopback Bağla' butonuna tıklaman yeterlidir.",
+            syncMacSteps: "# 1. Homebrew ile BlackHole kur:\nbrew install blackhole-2ch\n# 2. Audio MIDI Setup -> Multi-Output Device (Hoparlör + BlackHole 2ch)\n# 3. Aşağıdaki 'Tarayıcı Loopback Bağla' butonuna tıkla.",
+            copiedNotif: "Komut panoya kopyalandı! Terminale yapıştırıp çalıştırabilirsin.",
+            copyManualNotif: "Komutu kutudan seçip kopyalayabilirsin."
+        },
+        en: {
+            topbarSettings: "Sago Settings (Alt+S)",
+            topbarFocus: "Sago Focus Mode (Alt+F)",
+            settingsTitle: "Sago UI — Minimal Settings",
+            settingsSubtitle: "Dark, misty, music-breathing atmosphere controls",
+            secPerformance: "Performance & Glass Surface",
+            perfLabel: "Performance Profile",
+            perfHint: "Adjusts particle budgets, canvas DPR scaling, and background effects",
+            perfPotato: "Potato PC",
+            perfBalanced: "Balanced",
+            perfCinematic: "Cinematic",
+            blurLabel: "Frosted Glass Blur",
+            blurOff: "Off (0px)",
+            secPalette: "Color & Mist Palette",
+            colorModeLabel: "Color Mode",
+            colorAdaptive: "Album Cover Adaptive",
+            colorClassic: "Fixed Classic Sago",
+            presetPesimist: "Pesimist Grey-Black",
+            presetFogslate: "Night Fog (Cold Slate)",
+            presetAmberash: "Muted Amber & Ash",
+            presetCrimsonmist: "Crimson Shadow",
+            secAtmosphere: "Audio Reactivity & Atmosphere",
+            bassThemeLabel: "Bass Explosion Engine",
+            bassThemeHint: "Shockwave rings, ember shards, and 3D cover beat recoil",
+            bassIntensityLabel: "Explosion & Beat Intensity",
+            nightRainLabel: "Night Rain Atmosphere",
+            nightRainHint: "Nocturnal slanted rain streaks and street mist shivering on bass",
+            rainIntensityLabel: "Rain Density",
+            secIntroFocus: "Track Intro & Focus Mode",
+            trackIntroLabel: "Cinematic Track Intro",
+            trackIntroHint: "Kinetic typography & cover reveal on every song change",
+            introDurLabel: "Track Intro Duration",
+            fsClockLabel: "Focus Mode Midnight Clock",
+            fsClockHint: "Subtle dimmed clock in the top-left corner of Alt+F",
+            btnPreviewIntro: "Preview Intro",
+            btnSyncSetup: "Audio Sync Setup",
+            btnResetDefaults: "Reset Defaults",
+            notifReset: "Sago UI settings restored to defaults.",
+            syncStandby: "SYNC SETUP",
+            loopbackStart: "Loopback",
+            loopbackStop: "Stop",
+            loopbackStopped: "Live audio loopback stopped.",
+            loopbackUnsupported: "Audio input capture is not supported in this client.",
+            loopbackConnected: "Live audio connected: ",
+            loopbackFailed: "Could not open loopback input. Open Audio Sync Setup.",
+            unknownTrack: "Unknown track",
+            unknownArtist: "Unknown artist",
+            noLyrics: "♪  Instrumental / No lyrics found",
+            lyricsLoading: "Searching lyrics…",
+            clickToSeek: "Click to seek to this line",
+            fsClose: "Close (Esc)",
+            fsSettings: "Settings (Alt+S)",
+            fsPrev: "Previous",
+            fsPlayPause: "Play / Pause (Space)",
+            fsNext: "Next",
+            fsShuffle: "Shuffle (S)",
+            fsRepeat: "Repeat (R)",
+            fsLike: "Save / Remove Liked Song (L)",
+            fsMute: "Mute / Unmute (M)",
+            fsBassShort: "Bass Theme",
+            fsRainShort: "Night Rain",
+            fsIntroShort: "Track Intro",
+            fsShortcutsTitle: "Shortcuts: Space Play/Pause · ←/→ ±5s · ↑/↓ Volume · M Mute · L Like · S Shuffle · R Repeat · I Intro · G Rain",
+            hudOn: "ON",
+            hudOff: "OFF",
+            hudShuffle: "Shuffle",
+            hudRepeatOff: "Repeat: OFF",
+            hudRepeatAll: "Repeat: ALL",
+            hudRepeatOne: "Repeat: 1",
+            hudMuted: "Muted",
+            hudVol: "Vol",
+            introKicker: "NOW PLAYING",
+            introLiveStream: "LIVE STREAM",
+            introDurPrefix: "DUR",
+            introMicro1: "SAGO // SESSION",
+            introMicro3: "LISTEN DEEPLY",
+            introMicro4Fallback: "PRESENCE",
+            introMicro5: "EMBRACE SILENCE",
+            introMicro6: "NIGHT FOG",
+            introMicro7Fallback: "MELANCHOLY",
+            introMicro8: "NOW PLAYING",
+            introMicro9: "FOCUS",
+            introMicro10: "STILLNESS",
+            syncModalTitle: "Sago UI — Isolated Live Audio Sync Setup",
+            syncModalSubtitle: "100% local (127.0.0.1:29771) · 0ms latency · Captures Spotify only",
+            syncModalDesc: "Spotify deprecated its cloud audio-analysis API on newer clients. Follow the setup for your OS to unlock real-time audio sync:",
+            syncTabWin: "Windows 10/11 (WASAPI)",
+            syncTabLinux: "Linux (PipeWire / Pulse)",
+            syncTabMac: "macOS (BlackHole)",
+            syncInstallLabel: "One-Line Silent Install & Auto-Start:",
+            syncUninstallLabel: "Uninstall Anytime:",
+            syncCopyInstall: "Copy Install Command",
+            syncCopyUninstall: "Copy Uninstall Command",
+            syncUseLoopback: "Use Browser Loopback (Stereo Mix / Monitor)",
+            syncNoteWin: "No admin/UAC prompt, zero console window, sleeps at 0.0% CPU when Spotify is closed.",
+            syncNoteLinux: "Isolates exclusively Spotify's sink-input via standard Python 3 + pactl/parec (zero pip packages needed).",
+            syncNoteMac: "On macOS, install BlackHole (2ch), create a Multi-Output Device in Audio MIDI Setup, then click 'Use Browser Loopback' below.",
+            syncMacSteps: "# 1. Install BlackHole via Homebrew:\nbrew install blackhole-2ch\n# 2. Audio MIDI Setup -> Multi-Output Device (Speakers + BlackHole 2ch)\n# 3. Click 'Use Browser Loopback' below.",
+            copiedNotif: "Command copied! Paste and run it in your terminal.",
+            copyManualNotif: "Select and copy the command from the box above."
+        }
+    };
+
+    function clamp(v, lo, hi) {
+        return v < lo ? lo : v > hi ? hi : v;
+    }
+
+    function readRaw(key) {
+        try { return localStorage.getItem(key); } catch (e) { return null; }
+    }
+
+    function writeRaw(key, val) {
+        try { localStorage.setItem(key, String(val)); } catch (e) {}
+    }
+
+    function readBool(key, fallback) {
+        const raw = readRaw(key);
+        if (raw === null) return fallback;
+        return raw === "1" || raw === "true";
+    }
+
+    function readEnum(key, valid, fallback) {
+        const raw = readRaw(key);
+        return valid.includes(raw) ? raw : fallback;
+    }
+
+    function readNum(key, range, fallback) {
+        const raw = readRaw(key);
+        if (raw === null || raw === "") return fallback;
+        const n = Number(raw);
+        return Number.isFinite(n) ? clamp(n, range[0], range[1]) : fallback;
+    }
+
+    function detectOsTab() {
+        const plat = (navigator.platform || navigator.userAgent || "").toLowerCase();
+        if (plat.includes("mac")) return "mac";
+        if (plat.includes("linux")) return "linux";
+        return "win";
+    }
+
     const state = {
-        bassTheme: readBool(KEYS.bassTheme, true),
-        trackIntro: readBool(KEYS.trackIntro, true)
+        language: readEnum(KEYS.language, VALID_ENUMS.language, DEFAULTS.language),
+        perfMode: readEnum(KEYS.perfMode, VALID_ENUMS.perfMode, DEFAULTS.perfMode),
+        blurPx: Math.round(readNum(KEYS.blurPx, NUM_RANGES.blurPx, DEFAULTS.blurPx)),
+        colorMode: readEnum(KEYS.colorMode, VALID_ENUMS.colorMode, DEFAULTS.colorMode),
+        classicPreset: readEnum(KEYS.classicPreset, VALID_ENUMS.classicPreset, DEFAULTS.classicPreset),
+        bassTheme: readBool(KEYS.bassTheme, DEFAULTS.bassTheme),
+        bassIntensity: Math.round(readNum(KEYS.bassIntensity, NUM_RANGES.bassIntensity, DEFAULTS.bassIntensity)),
+        nightRain: readBool(KEYS.nightRain, DEFAULTS.nightRain),
+        rainIntensity: Math.round(readNum(KEYS.rainIntensity, NUM_RANGES.rainIntensity, DEFAULTS.rainIntensity)),
+        trackIntro: readBool(KEYS.trackIntro, DEFAULTS.trackIntro),
+        introDuration: Number(readNum(KEYS.introDuration, NUM_RANGES.introDuration, DEFAULTS.introDuration).toFixed(1)),
+        fsClock: readBool(KEYS.fsClock, DEFAULTS.fsClock)
     };
 
     const listeners = [];
+    let settingsModalEl = null;
+    let syncModalEl = null;
+    let telemetryTimer = 0;
+    let syncOsTab = detectOsTab();
+    let prevFocusBeforeSettings = null;
+    let prevFocusBeforeSync = null;
 
-    function readBool(key, fallback) {
-        try {
-            const raw = localStorage.getItem(key);
-            if (raw === null) return fallback;
-            return raw === "1" || raw === "true";
-        } catch (error) {
-            return fallback;
-        }
-    }
-
-    function writeBool(key, value) {
-        try {
-            localStorage.setItem(key, value ? "1" : "0");
-        } catch (error) {}
+    function t(key) {
+        const dict = STRINGS[state.language] || STRINGS.en;
+        return dict[key] ?? STRINGS.en[key] ?? key;
     }
 
     function get(name) {
-        return Boolean(state[name]);
+        return state[name];
+    }
+
+    function syncRangeFill(input) {
+        if (!input) return;
+        const min = Number(input.min) || 0;
+        const max = Number(input.max) || 100;
+        const val = Number(input.value);
+        const pct = max > min ? clamp(((val - min) / (max - min)) * 100, 0, 100) : 0;
+        input.style.setProperty("--rng-pct", `${pct.toFixed(1)}%`);
+    }
+
+    function syncOpenModalControl(name) {
+        if (!settingsModalEl || settingsModalEl.classList.contains("hidden")) return;
+        const panel = settingsModalEl.querySelector(".sago-modal-panel");
+        if (!panel) return;
+
+        if (name === "language") {
+            renderSettingsContent();
+            return;
+        }
+        if (name === "perfMode") {
+            panel.querySelectorAll("[data-perf]").forEach(b => b.classList.toggle("active", b.dataset.perf === state.perfMode));
+        } else if (name === "colorMode") {
+            panel.querySelectorAll("[data-cmode]").forEach(b => b.classList.toggle("active", b.dataset.cmode === state.colorMode));
+            panel.querySelector("#sago-preset-grid")?.classList.toggle("disabled", state.colorMode === "adaptive");
+        } else if (name === "classicPreset") {
+            panel.querySelectorAll("[data-preset]").forEach(b => b.classList.toggle("active", b.dataset.preset === state.classicPreset));
+        } else if (typeof DEFAULTS[name] === "boolean") {
+            const sw = panel.querySelector(`[data-switch="${name}"]`);
+            if (sw) sw.setAttribute("aria-checked", String(state[name]));
+        } else if (name === "blurPx") {
+            const rng = panel.querySelector("#sago-rng-blur");
+            const val = panel.querySelector("#sago-val-blur");
+            if (rng) { rng.value = state.blurPx; syncRangeFill(rng); }
+            if (val) val.textContent = state.blurPx === 0 ? t("blurOff") : `${state.blurPx}px`;
+        } else if (name === "bassIntensity") {
+            const rng = panel.querySelector("#sago-rng-bass");
+            const val = panel.querySelector("#sago-val-bass");
+            if (rng) { rng.value = state.bassIntensity; syncRangeFill(rng); }
+            if (val) val.textContent = `${state.bassIntensity}%`;
+        } else if (name === "rainIntensity") {
+            const rng = panel.querySelector("#sago-rng-rain");
+            const val = panel.querySelector("#sago-val-rain");
+            if (rng) { rng.value = state.rainIntensity; syncRangeFill(rng); }
+            if (val) val.textContent = `${state.rainIntensity}%`;
+        } else if (name === "introDuration") {
+            const rng = panel.querySelector("#sago-rng-intro");
+            const val = panel.querySelector("#sago-val-intro");
+            if (rng) { rng.value = state.introDuration; syncRangeFill(rng); }
+            if (val) val.textContent = `${state.introDuration.toFixed(1)}s`;
+        }
     }
 
     function set(name, value) {
         if (!(name in state)) return;
-        const next = Boolean(value);
-        if (state[name] === next) return;
-        state[name] = next;
-        writeBool(KEYS[name], next);
+        let next = value;
+        if (typeof DEFAULTS[name] === "boolean") {
+            next = Boolean(value);
+            if (state[name] === next) return;
+            state[name] = next;
+            writeRaw(KEYS[name], next ? "1" : "0");
+        } else if (VALID_ENUMS[name]) {
+            if (!VALID_ENUMS[name].includes(value)) return;
+            if (state[name] === value) return;
+            state[name] = value;
+            writeRaw(KEYS[name], value);
+        } else if (NUM_RANGES[name]) {
+            const n = Number(value);
+            if (!Number.isFinite(n)) return;
+            const clamped = clamp(n, NUM_RANGES[name][0], NUM_RANGES[name][1]);
+            next = name === "introDuration" ? Number(clamped.toFixed(1)) : Math.round(clamped);
+            if (state[name] === next) return;
+            state[name] = next;
+            writeRaw(KEYS[name], next);
+        }
+
         listeners.forEach(fn => {
-            try { fn(name, next); } catch (error) {}
+            try { fn(name, state[name]); } catch (e) {}
         });
+
+        syncOpenModalControl(name);
+        if (name === "language" && syncModalEl && !syncModalEl.classList.contains("hidden")) {
+            renderSyncContent();
+        }
     }
 
     function toggle(name) {
-        set(name, !get(name));
-        return get(name);
+        if (typeof DEFAULTS[name] !== "boolean") return state[name];
+        set(name, !state[name]);
+        return state[name];
+    }
+
+    function resetDefaults() {
+        Object.keys(DEFAULTS).forEach(k => {
+            if (k !== "language") set(k, DEFAULTS[k]);
+        });
+        if (settingsModalEl && !settingsModalEl.classList.contains("hidden")) {
+            renderSettingsContent();
+        }
+        Spicetify.showNotification?.(t("notifReset"));
     }
 
     function onChange(fn) {
         if (typeof fn === "function") listeners.push(fn);
     }
 
-    return { get, set, toggle, onChange };
+    // Focus trap helper for accessible keyboard navigation inside open modals
+    function trapModalFocus(container, e) {
+        if (e.key !== "Tab") return;
+        const focusables = Array.from(container.querySelectorAll(
+            'button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        )).filter(el => el.offsetParent !== null);
+        if (!focusables.length) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey) {
+            if (document.activeElement === first || !container.contains(document.activeElement)) {
+                e.preventDefault();
+                last.focus();
+            }
+        } else if (document.activeElement === last || !container.contains(document.activeElement)) {
+            e.preventDefault();
+            first.focus();
+        }
+    }
+
+    // =========================================================================
+    // SELF-CONTAINED SAGO FROSTED GLASS MODALS (Works over Main UI & Alt+F!)
+    // =========================================================================
+    function updateTelemetryLine() {
+        if (!settingsModalEl || settingsModalEl.classList.contains("hidden")) return;
+        const el = settingsModalEl.querySelector("#sago-settings-telemetry");
+        if (!el) return;
+        const stats = Sago.Visualizer?.getDebugStats?.();
+        const status = Sago.Visualizer?.getSyncStatus?.();
+        if (!stats || !status) {
+            el.textContent = "Sago UI";
+            return;
+        }
+        const dbStr = Number.isFinite(stats.db) && stats.db > -99 ? `${stats.db.toFixed(1)} dB` : "— dB";
+        el.textContent = `${status.label}  ·  ${stats.fps} FPS (${stats.frameMs}ms)  ·  ${dbStr}`;
+    }
+
+    function renderSettingsContent() {
+        if (!settingsModalEl) return;
+        const panel = settingsModalEl.querySelector(".sago-modal-panel");
+        if (!panel) return;
+
+        const blurValText = state.blurPx === 0 ? t("blurOff") : `${state.blurPx}px`;
+        const presets = [
+            { id: "pesimist", label: t("presetPesimist"), color: "#7d7d88" },
+            { id: "fogslate", label: t("presetFogslate"), color: "#708092" },
+            { id: "amberash", label: t("presetAmberash"), color: "#8e7d6c" },
+            { id: "crimsonmist", label: t("presetCrimsonmist"), color: "#8a686e" }
+        ];
+
+        panel.innerHTML = `
+            <div class="sago-modal-header">
+                <div class="sago-modal-title-wrap">
+                    <h2 class="sago-modal-title" id="sago-settings-title">${t("settingsTitle")}</h2>
+                    <p class="sago-modal-subtitle">${t("settingsSubtitle")}</p>
+                </div>
+                <div class="sago-modal-header-actions">
+                    <div class="sago-lang-pill" role="group" aria-label="Language">
+                        <button type="button" class="sago-lang-btn ${state.language === "tr" ? "active" : ""}" data-lang="tr">TR</button>
+                        <button type="button" class="sago-lang-btn ${state.language === "en" ? "active" : ""}" data-lang="en">EN</button>
+                    </div>
+                    <button type="button" class="sago-modal-close" id="sago-settings-close" title="Esc" aria-label="${t("fsClose")}">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+                    </button>
+                </div>
+            </div>
+
+            <div class="sago-modal-body">
+                <!-- 1. Performance & Glass Blur -->
+                <div class="sago-settings-section">
+                    <h3 class="sago-section-heading">${t("secPerformance")}</h3>
+                    <div class="sago-setting-row col">
+                        <div class="sago-setting-label-group">
+                            <span class="sago-setting-label">${t("perfLabel")}</span>
+                            <span class="sago-setting-hint">${t("perfHint")}</span>
+                        </div>
+                        <div class="sago-seg-group">
+                            <button type="button" class="sago-seg-btn ${state.perfMode === "potato" ? "active" : ""}" data-perf="potato">${t("perfPotato")}</button>
+                            <button type="button" class="sago-seg-btn ${state.perfMode === "balanced" ? "active" : ""}" data-perf="balanced">${t("perfBalanced")}</button>
+                            <button type="button" class="sago-seg-btn ${state.perfMode === "cinematic" ? "active" : ""}" data-perf="cinematic">${t("perfCinematic")}</button>
+                        </div>
+                    </div>
+                    <div class="sago-divider-thin"></div>
+                    <div class="sago-setting-row col">
+                        <div class="sago-setting-row">
+                            <span class="sago-setting-label">${t("blurLabel")}</span>
+                            <span class="sago-setting-val" id="sago-val-blur">${blurValText}</span>
+                        </div>
+                        <input type="range" class="sago-range" id="sago-rng-blur" min="0" max="28" step="1" value="${state.blurPx}">
+                    </div>
+                </div>
+
+                <!-- 2. Color & Mist Palette -->
+                <div class="sago-settings-section">
+                    <h3 class="sago-section-heading">${t("secPalette")}</h3>
+                    <div class="sago-setting-row col">
+                        <span class="sago-setting-label">${t("colorModeLabel")}</span>
+                        <div class="sago-seg-group">
+                            <button type="button" class="sago-seg-btn ${state.colorMode === "adaptive" ? "active" : ""}" data-cmode="adaptive">${t("colorAdaptive")}</button>
+                            <button type="button" class="sago-seg-btn ${state.colorMode === "classic" ? "active" : ""}" data-cmode="classic">${t("colorClassic")}</button>
+                        </div>
+                    </div>
+                    <div class="sago-preset-grid ${state.colorMode === "adaptive" ? "disabled" : ""}" id="sago-preset-grid">
+                        ${presets.map(p => `
+                            <button type="button" class="sago-preset-btn ${state.classicPreset === p.id ? "active" : ""}" data-preset="${p.id}">
+                                <span class="sago-preset-swatch" style="background:${p.color}"></span>
+                                <span>${p.label}</span>
+                            </button>
+                        `).join("")}
+                    </div>
+                </div>
+
+                <!-- 3. Audio Reactivity & Night Rain -->
+                <div class="sago-settings-section">
+                    <h3 class="sago-section-heading">${t("secAtmosphere")}</h3>
+                    <div class="sago-setting-row sago-switch-row" data-row-switch="bassTheme">
+                        <div class="sago-setting-label-group">
+                            <span class="sago-setting-label">${t("bassThemeLabel")}</span>
+                            <span class="sago-setting-hint">${t("bassThemeHint")}</span>
+                        </div>
+                        <button type="button" class="sago-switch" data-switch="bassTheme" role="switch" aria-checked="${state.bassTheme}"></button>
+                    </div>
+                    <div class="sago-setting-row col">
+                        <div class="sago-setting-row">
+                            <span class="sago-setting-label">${t("bassIntensityLabel")}</span>
+                            <span class="sago-setting-val" id="sago-val-bass">${state.bassIntensity}%</span>
+                        </div>
+                        <input type="range" class="sago-range" id="sago-rng-bass" min="40" max="150" step="5" value="${state.bassIntensity}">
+                    </div>
+                    <div class="sago-divider-thin"></div>
+                    <div class="sago-setting-row sago-switch-row" data-row-switch="nightRain">
+                        <div class="sago-setting-label-group">
+                            <span class="sago-setting-label">${t("nightRainLabel")}</span>
+                            <span class="sago-setting-hint">${t("nightRainHint")}</span>
+                        </div>
+                        <button type="button" class="sago-switch" data-switch="nightRain" role="switch" aria-checked="${state.nightRain}"></button>
+                    </div>
+                    <div class="sago-setting-row col">
+                        <div class="sago-setting-row">
+                            <span class="sago-setting-label">${t("rainIntensityLabel")}</span>
+                            <span class="sago-setting-val" id="sago-val-rain">${state.rainIntensity}%</span>
+                        </div>
+                        <input type="range" class="sago-range" id="sago-rng-rain" min="25" max="100" step="5" value="${state.rainIntensity}">
+                    </div>
+                </div>
+
+                <!-- 4. Track Intro & Focus Mode -->
+                <div class="sago-settings-section">
+                    <h3 class="sago-section-heading">${t("secIntroFocus")}</h3>
+                    <div class="sago-setting-row sago-switch-row" data-row-switch="trackIntro">
+                        <div class="sago-setting-label-group">
+                            <span class="sago-setting-label">${t("trackIntroLabel")}</span>
+                            <span class="sago-setting-hint">${t("trackIntroHint")}</span>
+                        </div>
+                        <button type="button" class="sago-switch" data-switch="trackIntro" role="switch" aria-checked="${state.trackIntro}"></button>
+                    </div>
+                    <div class="sago-setting-row col">
+                        <div class="sago-setting-row">
+                            <span class="sago-setting-label">${t("introDurLabel")}</span>
+                            <span class="sago-setting-val" id="sago-val-intro">${state.introDuration.toFixed(1)}s</span>
+                        </div>
+                        <input type="range" class="sago-range" id="sago-rng-intro" min="2.5" max="7.0" step="0.5" value="${state.introDuration}">
+                    </div>
+                    <div class="sago-divider-thin"></div>
+                    <div class="sago-setting-row sago-switch-row" data-row-switch="fsClock">
+                        <div class="sago-setting-label-group">
+                            <span class="sago-setting-label">${t("fsClockLabel")}</span>
+                            <span class="sago-setting-hint">${t("fsClockHint")}</span>
+                        </div>
+                        <button type="button" class="sago-switch" data-switch="fsClock" role="switch" aria-checked="${state.fsClock}"></button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="sago-modal-footer">
+                <span class="sago-telemetry-strip" id="sago-settings-telemetry"></span>
+                <div class="sago-footer-btns">
+                    <button type="button" class="sago-btn" id="sago-btn-reset">${t("btnResetDefaults")}</button>
+                    <button type="button" class="sago-btn" id="sago-btn-preview-intro">${t("btnPreviewIntro")}</button>
+                    <button type="button" class="sago-btn primary" id="sago-btn-open-sync">${t("btnSyncSetup")}</button>
+                </div>
+            </div>
+        `;
+
+        panel.querySelector("#sago-settings-close").onclick = closeModal;
+        panel.querySelectorAll("[data-lang]").forEach(btn => {
+            btn.onclick = () => set("language", btn.dataset.lang);
+        });
+        panel.querySelectorAll("[data-perf]").forEach(btn => {
+            btn.onclick = () => set("perfMode", btn.dataset.perf);
+        });
+        panel.querySelectorAll("[data-cmode]").forEach(btn => {
+            btn.onclick = () => set("colorMode", btn.dataset.cmode);
+        });
+        panel.querySelectorAll("[data-preset]").forEach(btn => {
+            btn.onclick = () => set("classicPreset", btn.dataset.preset);
+        });
+        panel.querySelectorAll("[data-row-switch]").forEach(row => {
+            row.onclick = e => {
+                if (e.target.closest("[data-switch]")) return;
+                toggle(row.dataset.rowSwitch);
+            };
+        });
+        panel.querySelectorAll("[data-switch]").forEach(sw => {
+            sw.onclick = e => {
+                e.stopPropagation();
+                toggle(sw.dataset.switch);
+            };
+        });
+
+        const rngBlur = panel.querySelector("#sago-rng-blur");
+        syncRangeFill(rngBlur);
+        rngBlur.oninput = e => set("blurPx", Number(e.target.value));
+
+        const rngBass = panel.querySelector("#sago-rng-bass");
+        syncRangeFill(rngBass);
+        rngBass.oninput = e => set("bassIntensity", Number(e.target.value));
+
+        const rngRain = panel.querySelector("#sago-rng-rain");
+        syncRangeFill(rngRain);
+        rngRain.oninput = e => set("rainIntensity", Number(e.target.value));
+
+        const rngIntro = panel.querySelector("#sago-rng-intro");
+        syncRangeFill(rngIntro);
+        rngIntro.oninput = e => set("introDuration", Number(e.target.value));
+
+        panel.querySelector("#sago-btn-reset").onclick = resetDefaults;
+        panel.querySelector("#sago-btn-preview-intro").onclick = () => {
+            closeModal();
+            Sago.Intro?.play?.(true);
+        };
+        panel.querySelector("#sago-btn-open-sync").onclick = () => {
+            openSyncModal();
+        };
+
+        updateTelemetryLine();
+    }
+
+    function ensureSettingsDom() {
+        if (settingsModalEl) return;
+        settingsModalEl = document.createElement("div");
+        settingsModalEl.id = "sago-settings-backdrop";
+        settingsModalEl.className = "sago-modal-backdrop hidden";
+        settingsModalEl.innerHTML = `<div class="sago-modal-panel" role="dialog" aria-modal="true" aria-labelledby="sago-settings-title"></div>`;
+        settingsModalEl.addEventListener("click", e => {
+            if (e.target === settingsModalEl) closeModal();
+        });
+        settingsModalEl.addEventListener("keydown", e => trapModalFocus(settingsModalEl, e));
+        document.body.appendChild(settingsModalEl);
+    }
+
+    function openModal() {
+        ensureSettingsDom();
+        prevFocusBeforeSettings = document.activeElement;
+        renderSettingsContent();
+        settingsModalEl.classList.remove("hidden");
+        settingsModalEl.querySelector("#sago-settings-close")?.focus?.();
+        clearInterval(telemetryTimer);
+        telemetryTimer = setInterval(updateTelemetryLine, 500);
+    }
+
+    function closeModal() {
+        if (!settingsModalEl) return;
+        settingsModalEl.classList.add("hidden");
+        clearInterval(telemetryTimer);
+        telemetryTimer = 0;
+        if (prevFocusBeforeSettings && typeof prevFocusBeforeSettings.focus === "function" && prevFocusBeforeSettings.isConnected) {
+            try { prevFocusBeforeSettings.focus(); } catch (e) {}
+        }
+        prevFocusBeforeSettings = null;
+    }
+
+    function toggleModal() {
+        if (isModalOpen()) closeModal();
+        else openModal();
+    }
+
+    function isModalOpen() {
+        return Boolean(settingsModalEl && !settingsModalEl.classList.contains("hidden"));
+    }
+
+    // =========================================================================
+    // LIVE AUDIO SYNC SETUP MODAL (Windows WASAPI + Linux PipeWire + macOS)
+    // =========================================================================
+    function renderSyncContent() {
+        if (!syncModalEl) return;
+        const panel = syncModalEl.querySelector(".sago-modal-panel");
+        if (!panel) return;
+
+        const isWin = syncOsTab === "win";
+        const isLinux = syncOsTab === "linux";
+        const isMac = syncOsTab === "mac";
+
+        const installCmd = isWin
+            ? "irm https://raw.githubusercontent.com/q1w1z1/Sago-Thema/main/install-audio-sync.ps1 | iex"
+            : isLinux
+                ? "curl -fsSL https://raw.githubusercontent.com/q1w1z1/Sago-Thema/main/install-audio-sync-linux.sh | sh"
+                : "brew install blackhole-2ch";
+        const uninstallCmd = isWin
+            ? "irm https://raw.githubusercontent.com/q1w1z1/Sago-Thema/main/uninstall-audio-sync.ps1 | iex"
+            : isLinux
+                ? "curl -fsSL https://raw.githubusercontent.com/q1w1z1/Sago-Thema/main/uninstall-audio-sync-linux.sh | sh"
+                : "brew uninstall blackhole-2ch";
+
+        const bodySection = isMac
+            ? `
+                <div class="sago-settings-section">
+                    <span class="sago-setting-label">BlackHole + Loopback</span>
+                    <pre class="sago-code-box">${t("syncMacSteps")}</pre>
+                    <span class="sago-setting-hint">${t("syncNoteMac")}</span>
+                </div>
+            `
+            : `
+                <div class="sago-settings-section">
+                    <span class="sago-setting-label">${t("syncInstallLabel")}</span>
+                    <pre class="sago-code-box">${installCmd}</pre>
+                    <span class="sago-setting-hint">${isWin ? t("syncNoteWin") : t("syncNoteLinux")}</span>
+                    <div class="sago-divider-thin"></div>
+                    <span class="sago-setting-label">${t("syncUninstallLabel")}</span>
+                    <pre class="sago-code-box">${uninstallCmd}</pre>
+                </div>
+            `;
+
+        panel.innerHTML = `
+            <div class="sago-modal-header">
+                <div class="sago-modal-title-wrap">
+                    <h2 class="sago-modal-title" id="sago-sync-title">${t("syncModalTitle")}</h2>
+                    <p class="sago-modal-subtitle">${t("syncModalSubtitle")}</p>
+                </div>
+                <button type="button" class="sago-modal-close" id="sago-sync-close" title="Esc" aria-label="${t("fsClose")}">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+                </button>
+            </div>
+            <div class="sago-modal-body">
+                <p class="sago-sync-desc">${t("syncModalDesc")}</p>
+                <div class="sago-os-tabs">
+                    <button type="button" class="sago-seg-btn ${isWin ? "active" : ""}" data-ostab="win">${t("syncTabWin")}</button>
+                    <button type="button" class="sago-seg-btn ${isLinux ? "active" : ""}" data-ostab="linux">${t("syncTabLinux")}</button>
+                    <button type="button" class="sago-seg-btn ${isMac ? "active" : ""}" data-ostab="mac">${t("syncTabMac")}</button>
+                </div>
+                ${bodySection}
+            </div>
+            <div class="sago-modal-footer">
+                <button type="button" class="sago-btn" id="sago-sync-loopback-btn">${t("syncUseLoopback")}</button>
+                <div class="sago-footer-btns">
+                    ${isMac ? "" : `<button type="button" class="sago-btn" id="sago-copy-uninstall">${t("syncCopyUninstall")}</button>`}
+                    <button type="button" class="sago-btn primary" id="sago-copy-install">${t("syncCopyInstall")}</button>
+                </div>
+            </div>
+        `;
+
+        panel.querySelector("#sago-sync-close").onclick = closeSyncModal;
+        panel.querySelectorAll("[data-ostab]").forEach(btn => {
+            btn.onclick = () => {
+                syncOsTab = btn.dataset.ostab;
+                renderSyncContent();
+            };
+        });
+        const copyText = async txt => {
+            try {
+                await navigator.clipboard.writeText(txt);
+                Spicetify.showNotification?.(t("copiedNotif"));
+            } catch (e) {
+                Spicetify.showNotification?.(t("copyManualNotif"));
+            }
+        };
+        panel.querySelector("#sago-copy-install").onclick = () => copyText(installCmd);
+        const btnCopyUn = panel.querySelector("#sago-copy-uninstall");
+        if (btnCopyUn) btnCopyUn.onclick = () => copyText(uninstallCmd);
+        panel.querySelector("#sago-sync-loopback-btn").onclick = async () => {
+            closeSyncModal();
+            await Sago.Visualizer?.toggleLoopback?.();
+        };
+    }
+
+    function openSyncModal() {
+        if (!syncModalEl) {
+            syncModalEl = document.createElement("div");
+            syncModalEl.id = "sago-sync-backdrop";
+            syncModalEl.className = "sago-modal-backdrop sago-sync-layer hidden";
+            syncModalEl.innerHTML = `<div class="sago-modal-panel" role="dialog" aria-modal="true" aria-labelledby="sago-sync-title"></div>`;
+            syncModalEl.addEventListener("click", e => {
+                if (e.target === syncModalEl) closeSyncModal();
+            });
+            syncModalEl.addEventListener("keydown", e => trapModalFocus(syncModalEl, e));
+            document.body.appendChild(syncModalEl);
+        }
+        prevFocusBeforeSync = document.activeElement;
+        renderSyncContent();
+        syncModalEl.classList.remove("hidden");
+        syncModalEl.querySelector("#sago-sync-close")?.focus?.();
+        Sago.Visualizer?.nudgeBridgeReconnect?.();
+    }
+
+    function closeSyncModal() {
+        if (!syncModalEl) return;
+        syncModalEl.classList.add("hidden");
+        if (prevFocusBeforeSync && typeof prevFocusBeforeSync.focus === "function" && prevFocusBeforeSync.isConnected) {
+            try { prevFocusBeforeSync.focus(); } catch (e) {}
+        }
+        prevFocusBeforeSync = null;
+    }
+
+    function isSyncModalOpen() {
+        return Boolean(syncModalEl && !syncModalEl.classList.contains("hidden"));
+    }
+
+    function closeAnyModal() {
+        if (isSyncModalOpen()) {
+            closeSyncModal();
+            return true;
+        }
+        if (isModalOpen()) {
+            closeModal();
+            return true;
+        }
+        return false;
+    }
+
+    return {
+        get,
+        set,
+        toggle,
+        resetDefaults,
+        onChange,
+        t,
+        openModal,
+        closeModal,
+        toggleModal,
+        isModalOpen,
+        openSyncModal,
+        closeSyncModal,
+        isSyncModalOpen,
+        closeAnyModal
+    };
 })();
 
 
 // === engine.js ===
 Sago.Engine = (() => {
-    const DEFAULTS = {
-        accent: [125, 125, 136],
-        tint: [96, 96, 108],
-        bg: [11, 11, 13],
-        bgMid: [17, 17, 20],
-        bgDeep: [7, 7, 8]
+    const PRESETS = {
+        pesimist: {
+            accent: [125, 125, 136],
+            tint: [96, 96, 108],
+            bg: [11, 11, 13],
+            bgMid: [17, 17, 20],
+            bgDeep: [7, 7, 8]
+        },
+        fogslate: {
+            accent: [112, 128, 146],
+            tint: [84, 98, 116],
+            bg: [9, 11, 15],
+            bgMid: [14, 18, 23],
+            bgDeep: [6, 7, 10]
+        },
+        amberash: {
+            accent: [142, 125, 108],
+            tint: [110, 95, 80],
+            bg: [13, 11, 10],
+            bgMid: [20, 17, 15],
+            bgDeep: [8, 7, 6]
+        },
+        crimsonmist: {
+            accent: [138, 104, 110],
+            tint: [106, 76, 82],
+            bg: [13, 9, 11],
+            bgMid: [20, 14, 17],
+            bgDeep: [8, 6, 7]
+        }
     };
+
+    const DEFAULTS = PRESETS.pesimist;
 
     let current = clonePalette(DEFAULTS);
     let animFrame = 0;
     let syncToken = 0;
+    let bootRetryTimer = 0;
+    let sampleCanvas = null;
+    let sampleCtx = null;
 
     function clonePalette(p) {
         return {
@@ -146,6 +980,16 @@ Sago.Engine = (() => {
         root.style.setProperty("--sago-bg-deep", `rgb(${palette.bgDeep.join(", ")})`);
     }
 
+    function applySurfaceSettings() {
+        const root = document.documentElement;
+        const blurPx = Sago.Settings.get("blurPx");
+        const perf = Sago.Settings.get("perfMode");
+        root.style.setProperty("--sago-blur", `${blurPx}px`);
+        root.classList.toggle("sago-zero-blur", blurPx <= 0);
+        root.classList.toggle("sago-perf-potato", perf === "potato");
+        root.classList.toggle("sago-perf-cinematic", perf === "cinematic");
+    }
+
     function lerpTriple(from, to, t) {
         return [
             Math.round(from[0] + (to[0] - from[0]) * t),
@@ -186,21 +1030,86 @@ Sago.Engine = (() => {
         animFrame = requestAnimationFrame(step);
     }
 
-    function applyPalette(rgb) {
+    function applyPalette(rgb, durationMs = 1800) {
         const target = buildPalette(rgb);
-        transitionTo(target);
-        console.info("[Sago UI] Cover palette:", `rgb(${target.accent.join(", ")})`);
+        transitionTo(target, durationMs);
+    }
+
+    function applyClassicPreset(durationMs = 1200) {
+        const key = Sago.Settings.get("classicPreset");
+        const preset = PRESETS[key] || DEFAULTS;
+        transitionTo(clonePalette(preset), durationMs);
     }
 
     function resetPalette() {
         transitionTo(clonePalette(DEFAULTS));
-        console.info("[Sago UI] Reset to default palette.");
     }
 
     function getCoverUrl() {
-        const metadata = Spicetify.Player.data?.item?.metadata;
-        const raw = metadata?.image_xlarge_url || metadata?.image_large_url || metadata?.image_url || "";
-        return raw.startsWith("spotify:image:") ? raw.replace("spotify:image:", "https://i.scdn.co/image/") : raw;
+        try {
+            const metadata = Spicetify.Player?.data?.item?.metadata;
+            const raw = metadata?.image_xlarge_url || metadata?.image_large_url || metadata?.image_url || "";
+            return raw.startsWith("spotify:image:") ? raw.replace("spotify:image:", "https://i.scdn.co/image/") : raw;
+        } catch (e) {
+            return "";
+        }
+    }
+
+    // Hue-histogram weighted extraction prevents complementary cover art from canceling into grey
+    function computeDominantRgb(pixelData) {
+        const BUCKETS = 18;
+        const bWeight = new Float32Array(BUCKETS);
+        const bR = new Float32Array(BUCKETS);
+        const bG = new Float32Array(BUCKETS);
+        const bB = new Float32Array(BUCKETS);
+
+        let fallbackR = 0, fallbackG = 0, fallbackB = 0, fallbackW = 0;
+
+        for (let i = 0; i < pixelData.length; i += 4) {
+            const pr = pixelData[i];
+            const pg = pixelData[i + 1];
+            const pb = pixelData[i + 2];
+            const pa = pixelData[i + 3];
+            if (pa < 64) continue;
+
+            const [h, sat, light] = rgbToHsl(pr, pg, pb);
+            const midTone = 1 - Math.abs(light - 0.5) * 2;
+            const fw = 0.25 + sat * 1.1 + midTone * 0.45;
+            fallbackR += pr * fw;
+            fallbackG += pg * fw;
+            fallbackB += pb * fw;
+            fallbackW += fw;
+
+            if (sat >= 0.14 && light > 0.08 && light < 0.92) {
+                const idx = Math.min(BUCKETS - 1, Math.floor(h * BUCKETS));
+                const cw = (0.35 + sat * 1.8) * (0.4 + midTone * 0.6);
+                bWeight[idx] += cw;
+                bR[idx] += pr * cw;
+                bG[idx] += pg * cw;
+                bB[idx] += pb * cw;
+            }
+        }
+
+        let bestIdx = -1;
+        let bestScore = 0;
+        for (let i = 0; i < BUCKETS; i++) {
+            const prev = (i - 1 + BUCKETS) % BUCKETS;
+            const next = (i + 1) % BUCKETS;
+            const score = bWeight[i] + (bWeight[prev] + bWeight[next]) * 0.35;
+            if (score > bestScore) {
+                bestScore = score;
+                bestIdx = i;
+            }
+        }
+
+        if (bestIdx >= 0 && bWeight[bestIdx] > 4.5) {
+            const w = bWeight[bestIdx];
+            return [Math.round(bR[bestIdx] / w), Math.round(bG[bestIdx] / w), Math.round(bB[bestIdx] / w)];
+        }
+
+        return fallbackW > 0
+            ? [Math.round(fallbackR / fallbackW), Math.round(fallbackG / fallbackW), Math.round(fallbackB / fallbackW)]
+            : [125, 125, 136];
     }
 
     function extractDominantColor(src, token, done) {
@@ -210,28 +1119,22 @@ Sago.Engine = (() => {
         img.onload = () => {
             if (token !== syncToken) return;
             try {
-                const canvas = document.createElement("canvas");
-                canvas.width = 16;
-                canvas.height = 16;
-                const ctx = canvas.getContext("2d");
-                ctx.drawImage(img, 0, 0, 16, 16);
-                const data = ctx.getImageData(0, 0, 16, 16).data;
-                let r = 0, g = 0, b = 0, weightSum = 0;
-                for (let i = 0; i < data.length; i += 4) {
-                    const pr = data[i], pg = data[i + 1], pb = data[i + 2];
-                    const [, sat, light] = rgbToHsl(pr, pg, pb);
-                    const w = 0.25 + sat * 1.4 + (1 - Math.abs(light - 0.5) * 2) * 0.5;
-                    r += pr * w;
-                    g += pg * w;
-                    b += pb * w;
-                    weightSum += w;
+                if (!sampleCanvas) {
+                    sampleCanvas = document.createElement("canvas");
+                    sampleCanvas.width = 16;
+                    sampleCanvas.height = 16;
+                    sampleCtx = sampleCanvas.getContext("2d", { willReadFrequently: true });
                 }
-                const avg = weightSum > 0
-                    ? [Math.round(r / weightSum), Math.round(g / weightSum), Math.round(b / weightSum)]
-                    : [125, 125, 136];
-                done(avg);
+                if (!sampleCtx) {
+                    resetPalette();
+                    return;
+                }
+                sampleCtx.clearRect(0, 0, 16, 16);
+                sampleCtx.drawImage(img, 0, 0, 16, 16);
+                const data = sampleCtx.getImageData(0, 0, 16, 16).data;
+                done(computeDominantRgb(data));
             } catch (error) {
-                console.warn("[Sago UI] Could not sample cover pixels:", error);
+                console.warn("[Sago UI] Cover pixel sample skipped:", error);
                 resetPalette();
             }
         };
@@ -241,11 +1144,26 @@ Sago.Engine = (() => {
         img.src = src;
     }
 
-    function sync() {
+    function sync(durationMs = 1800, bootRetry = 0) {
+        clearTimeout(bootRetryTimer);
+        bootRetryTimer = 0;
         const token = ++syncToken;
+        if (Sago.Settings.get("colorMode") === "classic") {
+            applyClassicPreset(durationMs);
+            return;
+        }
         const cover = getCoverUrl();
-        if (!cover) return resetPalette();
-        extractDominantColor(cover, token, applyPalette);
+        if (!cover) {
+            if (bootRetry < 15) {
+                bootRetryTimer = setTimeout(() => {
+                    if (token === syncToken) sync(durationMs, bootRetry + 1);
+                }, 250);
+                return;
+            }
+            resetPalette();
+            return;
+        }
+        extractDominantColor(cover, token, avg => applyPalette(avg, durationMs));
     }
 
     function getPalette() {
@@ -253,12 +1171,20 @@ Sago.Engine = (() => {
     }
 
     function init() {
+        applySurfaceSettings();
         writeCss(current);
-        sync();
-        Spicetify.Player.addEventListener("songchange", sync);
+        sync(900, 0);
+        Spicetify.Player.addEventListener("songchange", () => sync(1800, 0));
+        Sago.Settings.onChange(name => {
+            if (name === "blurPx" || name === "perfMode") {
+                applySurfaceSettings();
+            } else if (name === "colorMode" || name === "classicPreset") {
+                sync(1000, 0);
+            }
+        });
     }
 
-    return { init, sync, getCoverUrl, getPalette, applyPalette, resetPalette };
+    return { init, sync, getCoverUrl, getPalette, applyPalette, resetPalette, buildPalette, rgbToHsl, hslToRgb, computeDominantRgb };
 })();
 
 
@@ -266,13 +1192,55 @@ Sago.Engine = (() => {
 Sago.Visualizer = (() => {
     const BRIDGE_PORT = 29771;
     const BAND_COUNT = 16;
-    const MAX_SHOCKWAVES = 9;
-    const MAX_SPARKS = 140;
-    const MAX_RAYS = 26;
-    const MAX_FRACTURES = 16;
-    const AMBIENT_COUNT = 32;
     const ANALYSIS_CACHE_LIMIT = 40;
     const SYNC_LOOKAHEAD_SEC = 0.030;
+    const WS_FRESH_TIMEOUT_MS = 1800;
+    const WS_STALE_RECONNECT_MS = 3800;
+    const TRANSPORTS = ["ws-ip", "ws-host", "sse-ip", "fetch", "cosmos"];
+
+    const PERF_PROFILES = {
+        potato: {
+            mainDpr: 0.65,
+            fsDpr: 0.9,
+            maxShockwaves: 4,
+            maxSparks: 32,
+            maxRays: 8,
+            maxFractures: 6,
+            ambientCount: 10,
+            rainMax: 44,
+            maxSplashes: 0,
+            coronaSegments: 32,
+            edgeGlow: false
+        },
+        balanced: {
+            mainDpr: 0.80,
+            fsDpr: 1.0,
+            maxShockwaves: 6,
+            maxSparks: 96,
+            maxRays: 20,
+            maxFractures: 12,
+            ambientCount: 24,
+            rainMax: 84,
+            maxSplashes: 10,
+            coronaSegments: 44,
+            edgeGlow: true
+        },
+        cinematic: {
+            mainDpr: 0.95,
+            fsDpr: 1.15,
+            maxShockwaves: 8,
+            maxSparks: 150,
+            maxRays: 28,
+            maxFractures: 18,
+            ambientCount: 36,
+            rainMax: 128,
+            maxSplashes: 16,
+            coronaSegments: 56,
+            edgeGlow: true
+        }
+    };
+
+    let profile = PERF_PROFILES.balanced;
 
     const analysisCache = new Map();
     const bands = new Float32Array(BAND_COUNT);
@@ -282,28 +1250,52 @@ Sago.Visualizer = (() => {
     const rays = [];
     const fractures = [];
     const ambient = [];
+    const rainDrops = [];
+    const rainSplashes = [];
 
     let mainCanvas = null;
     let mainCtx = null;
+    let observedContainer = null;
+    let resizeObserver = null;
     let fsCanvas = null;
     let fsCtx = null;
     let lastTarget = null;
     let mainW = 0, mainH = 0;
     let fsW = 0, fsH = 0;
+    let lastAttachCheckAt = 0;
 
     // Cached fullscreen cover epicenter (ZERO per-frame getBoundingClientRect reflow!)
     let fsCoverCache = null;
 
-    // Pre-rendered offscreen glow sprite (ZERO per-frame radial gradient allocations!)
+    // Pre-rendered offscreen glow sprite (128x128 bilinear GPU-friendly, zero per-frame gradient allocs!)
     let glowSprite = null;
     let glowSpriteKey = "";
 
-    let enabled = true;
+    // Cached derived palette colors + reusable frame/epicenter structs (zero per-frame GC churn!)
+    let derivedColorKey = "";
+    let cachedAccent = [125, 125, 136];
+    let cachedBright = [176, 176, 184];
+    let cachedHot = [224, 224, 232];
+    const mainEpicenter = { x: 0, y: 0, baseR: 28 };
+    const fsFallbackEpicenter = { x: 0, y: 0, baseR: 120 };
+    const liveFrameObj = { sub: 0, bass: 0, mid: 0, high: 0, energy: 0, kick: 0, snare: 0, piano: 0, drop: 0, anticipation: 0, bands: null };
+    let adaptiveThrottle = false;
+
+    let bassEnabled = true;
+    let rainEnabled = true;
+    let bassIntensityMult = 1.0;
+    let rainIntensityMult = 0.65;
+
     let rafId = 0;
     let lastFrameTime = 0;
     let isPageHidden = Boolean(document.hidden);
+    let consecutiveErrors = 0;
 
-    // --- Live WASAPI Bridge State (WS -> SSE -> Fetch -> CosmosAsync) ---
+    // --- Night Rain Physics State ---
+    let rainShiver = 0;
+    let rainGust = 0;
+
+    // --- Live WASAPI / PipeWire Bridge State (WS -> SSE -> Fetch -> CosmosAsync) ---
     let ws = null;
     let sse = null;
     let httpPollTimer = 0;
@@ -311,8 +1303,10 @@ Sago.Visualizer = (() => {
     let bridgeMode = "";
     let bridgeRetryTimer = 0;
     let bridgeAttemptIdx = 0;
+    let bridgeCycleFailures = 0;
     let wsConnected = false;
     let wsLastPacketAt = 0;
+    let wsConnectedAt = 0;
     let wsLive = { sub: 0, bass: 0, mid: 0, high: 0, energy: 0, db: -60, kick: 0, snare: 0, piano: 0, drop: 0, bands: null };
 
     // --- Browser Loopback (Web Audio API) State ---
@@ -322,7 +1316,6 @@ Sago.Visualizer = (() => {
     let loopbackFreqData = null;
     let loopbackPrevSpec = null;
     let loopbackActive = false;
-    let loopbackDeviceLabel = "";
     let lbFluxMean = 0.04;
     let lbMidFluxMean = 0.04;
     let lbShortEnergy = 0;
@@ -375,23 +1368,63 @@ Sago.Visualizer = (() => {
         return a + (b - a) * t;
     }
 
-    function setSyncSource(next) {
-        if (syncSource === next) return;
-        syncSource = next;
+    function swapRemove(arr, idx) {
+        const last = arr.length - 1;
+        if (idx !== last) arr[idx] = arr[last];
+        arr.pop();
+    }
+
+    function pushCapped(arr, item, maxLen) {
+        if (maxLen <= 0) return;
+        if (arr.length >= maxLen) {
+            arr[Math.floor(Math.random() * arr.length)] = item;
+        } else {
+            arr.push(item);
+        }
+    }
+
+    function safeIsPlaying() {
+        try {
+            return typeof Spicetify?.Player?.isPlaying === "function" ? Boolean(Spicetify.Player.isPlaying()) : false;
+        } catch (e) {
+            return false;
+        }
+    }
+
+    function safeGetProgressSec() {
+        try {
+            const ms = typeof Spicetify?.Player?.getProgress === "function" ? Spicetify.Player.getProgress() : 0;
+            return Number.isFinite(ms) ? Math.max(0, ms) / 1000 : 0;
+        } catch (e) {
+            return 0;
+        }
+    }
+
+    function isAnyLayerEnabled() {
+        return bassEnabled || rainEnabled;
+    }
+
+    function notifyStatusListeners() {
         const info = getSyncStatus();
         statusListeners.forEach(fn => {
             try { fn(info); } catch (e) {}
         });
     }
 
+    function setSyncSource(next) {
+        if (syncSource === next) return;
+        syncSource = next;
+        notifyStatusListeners();
+    }
+
     function getSyncStatus() {
         if (syncSource === "wasapi") {
-            const tag = bridgeMode ? `LIVE ${bridgeMode.toUpperCase()}` : "LIVE WASAPI";
+            const tag = bridgeMode ? `LIVE ${bridgeMode.toUpperCase()}` : "LIVE SYNC";
             return { mode: "wasapi", synced: true, label: tag };
         }
         if (syncSource === "loopback") return { mode: "loopback", synced: true, label: "LOOPBACK" };
         if (syncSource === "spotify") return { mode: "spotify", synced: true, label: "SPOTIFY SYNC" };
-        return { mode: "standby", synced: false, label: "SYNC SETUP" };
+        return { mode: "standby", synced: false, label: Sago.Settings.t("syncStandby") };
     }
 
     function onStatusChange(fn) {
@@ -400,7 +1433,7 @@ Sago.Visualizer = (() => {
 
     function initAmbient() {
         ambient.length = 0;
-        for (let i = 0; i < AMBIENT_COUNT; i++) {
+        for (let i = 0; i < profile.ambientCount; i++) {
             ambient.push({
                 x: Math.random(),
                 y: Math.random(),
@@ -413,12 +1446,61 @@ Sago.Visualizer = (() => {
         }
     }
 
+    function initRainPool() {
+        rainDrops.length = 0;
+        for (let i = 0; i < profile.rainMax; i++) {
+            const near = i % 3 === 0;
+            rainDrops.push({
+                x: Math.random() * 1.16 - 0.08,
+                y: Math.random() * 1.15 - 0.15,
+                speed: near ? (0.014 + Math.random() * 0.008) : (0.008 + Math.random() * 0.005),
+                len: near ? (18 + Math.random() * 18) : (10 + Math.random() * 11),
+                groundY: 0.84 + Math.random() * 0.15,
+                phase: Math.random() * Math.PI * 2,
+                near
+            });
+        }
+        if (rainSplashes.length > profile.maxSplashes) {
+            rainSplashes.length = profile.maxSplashes;
+        }
+    }
+
+    function ensureMainCanvasAttached() {
+        if (!mainCanvas) return false;
+        if (mainCanvas.isConnected) return true;
+        const container = document.querySelector(".Root__top-container");
+        if (!container) return false;
+        container.prepend(mainCanvas);
+        if (resizeObserver && observedContainer !== container) {
+            try { resizeObserver.disconnect(); } catch (e) {}
+            try { resizeObserver.observe(container); } catch (e) {}
+            observedContainer = container;
+        }
+        sizeCanvas(mainCanvas, mainCtx, true);
+        return true;
+    }
+
+    function applyPerfProfile() {
+        const key = Sago.Settings.get("perfMode");
+        profile = PERF_PROFILES[key] || PERF_PROFILES.balanced;
+        if (shockwaves.length > profile.maxShockwaves) shockwaves.length = profile.maxShockwaves;
+        if (sparks.length > profile.maxSparks) sparks.length = profile.maxSparks;
+        if (rays.length > profile.maxRays) rays.length = profile.maxRays;
+        if (fractures.length > profile.maxFractures) fractures.length = profile.maxFractures;
+        initAmbient();
+        initRainPool();
+        resizeAll();
+    }
+
     function sizeCanvas(cvs, context, isMain) {
         if (!cvs || !context) return { w: 0, h: 0 };
-        // Behind 14px frosted glass (Main UI), 1x DPR looks identical and cuts GPU fill-rate by up to 75%!
-        const dpr = isMain ? 1 : Math.min(window.devicePixelRatio || 1, 1.25);
-        const w = cvs.clientWidth || window.innerWidth;
-        const h = cvs.clientHeight || window.innerHeight;
+        const rawDpr = window.devicePixelRatio || 1;
+        const dpr = isMain
+            ? Math.min(rawDpr, profile.mainDpr)
+            : Math.min(rawDpr, profile.fsDpr);
+        const w = cvs.clientWidth || window.innerWidth || 0;
+        const h = cvs.clientHeight || window.innerHeight || 0;
+        if (w < 2 || h < 2) return { w: 0, h: 0 };
         const tw = Math.max(1, Math.floor(w * dpr));
         const th = Math.max(1, Math.floor(h * dpr));
         if (cvs.width !== tw || cvs.height !== th) {
@@ -450,6 +1532,7 @@ Sago.Visualizer = (() => {
     }
 
     function resizeAll() {
+        ensureMainCanvasAttached();
         sizeCanvas(mainCanvas, mainCtx, true);
         sizeCanvas(fsCanvas, fsCtx, false);
         refreshCoverCache();
@@ -461,23 +1544,32 @@ Sago.Visualizer = (() => {
         glowSpriteKey = key;
         if (!glowSprite) {
             glowSprite = document.createElement("canvas");
-            glowSprite.width = 256;
-            glowSprite.height = 256;
+            glowSprite.width = 128;
+            glowSprite.height = 128;
         }
         const gctx = glowSprite.getContext("2d");
-        gctx.clearRect(0, 0, 256, 256);
-        const g = gctx.createRadialGradient(128, 128, 0, 128, 128, 128);
+        gctx.clearRect(0, 0, 128, 128);
+        const g = gctx.createRadialGradient(64, 64, 0, 64, 64, 64);
         g.addColorStop(0, `rgba(${hot[0]}, ${hot[1]}, ${hot[2]}, 0.92)`);
         g.addColorStop(0.24, `rgba(${bright[0]}, ${bright[1]}, ${bright[2]}, 0.56)`);
         g.addColorStop(0.58, `rgba(${accent[0]}, ${accent[1]}, ${accent[2]}, 0.20)`);
         g.addColorStop(1, `rgba(${accent[0]}, ${accent[1]}, ${accent[2]}, 0)`);
         gctx.fillStyle = g;
-        gctx.fillRect(0, 0, 256, 256);
+        gctx.fillRect(0, 0, 128, 128);
         return glowSprite;
     }
 
+    function updateDerivedColors(baseAccent) {
+        const key = `${baseAccent[0]},${baseAccent[1]},${baseAccent[2]}`;
+        if (key === derivedColorKey) return;
+        derivedColorKey = key;
+        cachedAccent = boostSaturation(baseAccent, 1.38);
+        cachedBright = liftColor(cachedAccent, 0.42);
+        cachedHot = liftColor(cachedAccent, 0.80);
+    }
+
     // =========================================================================
-    // LAYER 1A: LIVE WINDOWS WASAPI BRIDGE (WS -> SSE -> Fetch -> CosmosAsync)
+    // LAYER 1A: LIVE BRIDGE (Windows WASAPI / Linux PipeWire-Pulse on :29771)
     // =========================================================================
     function ingestBridgePayload(raw) {
         try {
@@ -485,13 +1577,13 @@ Sago.Visualizer = (() => {
             if (!d || typeof d !== "object") return false;
             wsLastPacketAt = performance.now();
             wsConnected = true;
+            bridgeCycleFailures = 0;
             wsLive.sub = Number(d.s) || 0;
             wsLive.bass = Number(d.b) || 0;
             wsLive.mid = Number(d.m) || 0;
             wsLive.high = Number(d.h) || 0;
             wsLive.energy = Number(d.e) || 0;
             wsLive.db = Number.isFinite(Number(d.db)) ? Number(d.db) : -60;
-            // Drop events while window is hidden so Alt+Tab never bursts stale queued explosions!
             if (!isPageHidden) {
                 if (d.k > wsLive.kick) wsLive.kick = Number(d.k) || 0;
                 if (d.n > wsLive.snare) wsLive.snare = Number(d.n) || 0;
@@ -526,25 +1618,48 @@ Sago.Visualizer = (() => {
             try { oldSse.onopen = oldSse.onmessage = oldSse.onerror = null; oldSse.close(); } catch (e) {}
         }
         wsConnected = false;
+        wsConnectedAt = 0;
         bridgeMode = "";
     }
 
-    function scheduleBridgeRetry(delayMs = 1800) {
-        if (bridgeRetryTimer || !enabled) return;
+    function advanceTransportAndRetry(baseDelayMs = 450) {
+        bridgeAttemptIdx++;
+        if (bridgeAttemptIdx % TRANSPORTS.length === 0) {
+            bridgeCycleFailures = Math.min(bridgeCycleFailures + 1, 6);
+        }
+        // Fast probe through the first full cycle; exponential backoff thereafter if bridge isn't running
+        const backoffMs = bridgeCycleFailures === 0
+            ? baseDelayMs
+            : Math.min(18000, 1500 * Math.pow(2, bridgeCycleFailures - 1));
+        scheduleBridgeRetry(backoffMs);
+    }
+
+    function scheduleBridgeRetry(delayMs = 1500) {
+        if (bridgeRetryTimer || !bassEnabled || loopbackActive || isPageHidden) return;
         bridgeRetryTimer = setTimeout(() => {
             bridgeRetryTimer = 0;
             connectWsBridge();
         }, delayMs);
     }
 
+    function nudgeBridgeReconnect(forceReset = false) {
+        if (!bassEnabled || loopbackActive) return;
+        const now = performance.now();
+        const fresh = wsConnected && (now - wsLastPacketAt < WS_FRESH_TIMEOUT_MS);
+        if (fresh && !forceReset) return;
+        teardownBridge();
+        bridgeAttemptIdx = 0;
+        bridgeCycleFailures = 0;
+        if (!isPageHidden) connectWsBridge();
+    }
+
     function startHttpPolling(useCosmos) {
         teardownBridge();
-        if (!enabled) return;
+        if (!bassEnabled || loopbackActive || isPageHidden) return;
         const url = `http://127.0.0.1:${BRIDGE_PORT}/state`;
         const cosmos = Spicetify.CosmosAsync || (typeof CosmosAsync !== "undefined" ? CosmosAsync : null);
         if (useCosmos && (!cosmos || typeof cosmos.get !== "function")) {
-            bridgeAttemptIdx++;
-            scheduleBridgeRetry(1400);
+            advanceTransportAndRetry(250);
             return;
         }
 
@@ -553,30 +1668,22 @@ Sago.Visualizer = (() => {
         let announced = false;
 
         const pollOnce = async () => {
-            if (!enabled || isPageHidden || httpPollInFlight) return;
+            if (!bassEnabled || loopbackActive || isPageHidden || httpPollInFlight) return;
             httpPollInFlight = true;
-            let ac = null;
-            let tGuard = 0;
             try {
                 let data = null;
                 if (useCosmos) {
-                    const req = cosmos.get(url);
-                    const timeout = new Promise((_, rej) => { tGuard = setTimeout(() => rej(new Error("timeout")), 1200); });
-                    const res = await Promise.race([req, timeout]);
+                    const res = await cosmos.get(url);
                     data = res?.body ?? res;
                 } else {
-                    if (typeof AbortController === "function") {
-                        ac = new AbortController();
-                        tGuard = setTimeout(() => { try { ac.abort(); } catch (e) {} }, 1200);
-                    }
-                    const res = await fetch(url, ac ? { cache: "no-store", signal: ac.signal } : { cache: "no-store" });
+                    const res = await fetch(url, { cache: "no-store" });
                     if (res.ok) data = await res.json();
                 }
                 if (ingestBridgePayload(data)) {
                     failCount = 0;
                     if (!announced) {
                         announced = true;
-                        console.info(`[Sago UI] Live WASAPI bridge connected (${bridgeMode.toUpperCase()}).`);
+                        console.info(`[Sago UI] Live audio bridge connected (${bridgeMode.toUpperCase()}).`);
                     }
                 } else {
                     failCount++;
@@ -584,27 +1691,24 @@ Sago.Visualizer = (() => {
             } catch (e) {
                 failCount++;
             } finally {
-                if (tGuard) clearTimeout(tGuard);
                 httpPollInFlight = false;
             }
 
-            if (failCount >= 3) {
+            if (failCount >= 2) {
                 teardownBridge();
-                bridgeAttemptIdx++;
-                scheduleBridgeRetry(900);
+                advanceTransportAndRetry(800);
             }
         };
 
         pollOnce();
-        httpPollTimer = setInterval(pollOnce, 18);
+        httpPollTimer = setInterval(pollOnce, 22);
     }
 
     function connectWsBridge() {
-        if (!enabled || wsConnected) return;
+        if (!bassEnabled || wsConnected || loopbackActive || isPageHidden) return;
         if (ws || sse || httpPollTimer) return;
 
-        const transports = ["ws-ip", "ws-host", "sse-ip", "sse-host", "fetch", "cosmos"];
-        const choice = transports[bridgeAttemptIdx % transports.length];
+        const choice = TRANSPORTS[bridgeAttemptIdx % TRANSPORTS.length];
 
         if (choice === "ws-ip" || choice === "ws-host") {
             const url = choice === "ws-ip" ? `ws://127.0.0.1:${BRIDGE_PORT}` : `ws://localhost:${BRIDGE_PORT}`;
@@ -614,18 +1718,19 @@ Sago.Visualizer = (() => {
                 const failGuard = setTimeout(() => {
                     if (ws === socket && socket.readyState !== WebSocket.OPEN) {
                         teardownBridge();
-                        bridgeAttemptIdx++;
-                        scheduleBridgeRetry(350);
+                        advanceTransportAndRetry(400);
                     }
-                }, 1200);
+                }, 1500);
 
                 socket.onopen = () => {
                     clearTimeout(failGuard);
                     if (ws !== socket) return;
                     bridgeMode = "ws";
                     wsConnected = true;
-                    wsLastPacketAt = performance.now();
-                    console.info(`[Sago UI] Live WASAPI bridge connected (${url}).`);
+                    wsConnectedAt = performance.now();
+                    wsLastPacketAt = wsConnectedAt;
+                    bridgeCycleFailures = 0;
+                    console.info(`[Sago UI] Live audio bridge connected (${url}).`);
                 };
                 socket.onmessage = ev => {
                     if (ws !== socket) return;
@@ -635,46 +1740,50 @@ Sago.Visualizer = (() => {
                 socket.onclose = () => {
                     clearTimeout(failGuard);
                     if (ws === socket) {
+                        const wasEstablished = wsConnected;
                         teardownBridge();
-                        bridgeAttemptIdx++;
-                        scheduleBridgeRetry(400);
+                        if (wasEstablished) {
+                            // Bridge restarted or Spotify reconnected: retry WS immediately first
+                            bridgeAttemptIdx = 0;
+                            bridgeCycleFailures = 0;
+                            scheduleBridgeRetry(600);
+                        } else {
+                            advanceTransportAndRetry(450);
+                        }
                     }
                 };
             } catch (e) {
                 teardownBridge();
-                bridgeAttemptIdx++;
-                scheduleBridgeRetry(250);
+                advanceTransportAndRetry(350);
             }
             return;
         }
 
-        if (choice === "sse-ip" || choice === "sse-host") {
+        if (choice === "sse-ip") {
             if (typeof EventSource !== "function") {
-                bridgeAttemptIdx++;
-                scheduleBridgeRetry(150);
+                advanceTransportAndRetry(200);
                 return;
             }
-            const url = choice === "sse-ip"
-                ? `http://127.0.0.1:${BRIDGE_PORT}/events`
-                : `http://localhost:${BRIDGE_PORT}/events`;
+            const url = `http://127.0.0.1:${BRIDGE_PORT}/events`;
             try {
                 const es = new EventSource(url);
                 sse = es;
                 const failGuard = setTimeout(() => {
                     if (sse === es && !wsConnected) {
                         teardownBridge();
-                        bridgeAttemptIdx++;
-                        scheduleBridgeRetry(350);
+                        advanceTransportAndRetry(450);
                     }
-                }, 1400);
+                }, 1600);
 
                 es.onopen = () => {
                     clearTimeout(failGuard);
                     if (sse !== es) return;
                     bridgeMode = "sse";
                     wsConnected = true;
-                    wsLastPacketAt = performance.now();
-                    console.info(`[Sago UI] Live WASAPI bridge connected (SSE: ${url}).`);
+                    wsConnectedAt = performance.now();
+                    wsLastPacketAt = wsConnectedAt;
+                    bridgeCycleFailures = 0;
+                    console.info(`[Sago UI] Live audio bridge connected (SSE: ${url}).`);
                 };
                 es.onmessage = ev => {
                     if (sse !== es) return;
@@ -684,14 +1793,12 @@ Sago.Visualizer = (() => {
                     clearTimeout(failGuard);
                     if (sse === es) {
                         teardownBridge();
-                        bridgeAttemptIdx++;
-                        scheduleBridgeRetry(400);
+                        advanceTransportAndRetry(500);
                     }
                 };
             } catch (e) {
                 teardownBridge();
-                bridgeAttemptIdx++;
-                scheduleBridgeRetry(250);
+                advanceTransportAndRetry(350);
             }
             return;
         }
@@ -704,11 +1811,10 @@ Sago.Visualizer = (() => {
     }
 
     // =========================================================================
-    // LAYER 1B: OPTIONAL IN-BROWSER LOOPBACK (Stereo Mix / VB-Cable)
+    // LAYER 1B: OPTIONAL IN-BROWSER LOOPBACK (Stereo Mix / PipeWire Monitor)
     // =========================================================================
     function stopLoopback() {
         loopbackActive = false;
-        loopbackDeviceLabel = "";
         if (loopbackStream) {
             loopbackStream.getTracks().forEach(t => { try { t.stop(); } catch (e) {} });
             loopbackStream = null;
@@ -725,11 +1831,13 @@ Sago.Visualizer = (() => {
     async function toggleLoopback() {
         if (loopbackActive) {
             stopLoopback();
-            Spicetify.showNotification?.("Live audio loopback stopped.");
+            Spicetify.showNotification?.(Sago.Settings.t("loopbackStopped"));
+            notifyStatusListeners();
+            if (bassEnabled) nudgeBridgeReconnect(true);
             return false;
         }
         if (!navigator.mediaDevices?.getUserMedia) {
-            Spicetify.showNotification?.("Audio input capture is not supported in this client.", true);
+            Spicetify.showNotification?.(Sago.Settings.t("loopbackUnsupported"), true);
             return false;
         }
         try {
@@ -738,7 +1846,7 @@ Sago.Visualizer = (() => {
             if (navigator.mediaDevices.enumerateDevices) {
                 const devices = await navigator.mediaDevices.enumerateDevices();
                 const inputs = devices.filter(d => d.kind === "audioinput");
-                const match = inputs.find(d => /stereo mix|karışım|karisim|what u hear|loopback|cable output|voicemeeter|wave out|monitor|virtual/i.test(d.label || ""));
+                const match = inputs.find(d => /stereo mix|karışım|karisim|what u hear|loopback|blackhole|cable output|voicemeeter|wave out|monitor|virtual/i.test(d.label || ""));
                 if (match) {
                     preferredId = match.deviceId;
                     preferredLabel = match.label || "Loopback";
@@ -756,18 +1864,21 @@ Sago.Visualizer = (() => {
             analyser.smoothingTimeConstant = 0.36;
             source.connect(analyser);
 
+            teardownBridge();
             loopbackStream = stream;
             loopbackCtx = ctx;
             loopbackAnalyser = analyser;
             loopbackFreqData = new Uint8Array(analyser.frequencyBinCount);
             loopbackPrevSpec = new Float32Array(analyser.frequencyBinCount);
             loopbackActive = true;
-            loopbackDeviceLabel = preferredLabel || (stream.getAudioTracks()[0]?.label || "Audio In");
-            Spicetify.showNotification?.(`Live audio connected: ${loopbackDeviceLabel}`);
+            const label = preferredLabel || (stream.getAudioTracks()[0]?.label || "Audio In");
+            if (!bassEnabled) Sago.Settings.set("bassTheme", true);
+            Spicetify.showNotification?.(`${Sago.Settings.t("loopbackConnected")}${label}`);
+            notifyStatusListeners();
             return true;
         } catch (err) {
             stopLoopback();
-            Spicetify.showNotification?.("Could not open loopback input. Click SYNC SETUP for the Windows WASAPI installer.", true);
+            Spicetify.showNotification?.(Sago.Settings.t("loopbackFailed"), true);
             return false;
         }
     }
@@ -939,8 +2050,12 @@ Sago.Visualizer = (() => {
     }
 
     function getCurrentTrackUri() {
-        const item = Spicetify.Player.data?.item;
-        return item?.uri || item?.metadata?.uri || "";
+        try {
+            const item = Spicetify.Player?.data?.item;
+            return item?.uri || item?.metadata?.uri || "";
+        } catch (e) {
+            return "";
+        }
     }
 
     async function fetchSpotifyAnalysis(uri) {
@@ -983,9 +2098,9 @@ Sago.Visualizer = (() => {
         compiledTrack = null;
         lastPosSec = -1;
         nextImpactIdx = 0;
-        let uri = getCurrentTrackUri();
-        if (!uri && retry < 4) {
-            setTimeout(() => { if (token === analysisToken) loadTrackAnalysis(retry + 1); }, 220);
+        const uri = getCurrentTrackUri();
+        if (!uri && retry < 6) {
+            setTimeout(() => { if (token === analysisToken) loadTrackAnalysis(retry + 1); }, 260);
             return;
         }
         if (!uri || !uri.includes("spotify:track:")) return;
@@ -1063,7 +2178,7 @@ Sago.Visualizer = (() => {
     }
 
     // =========================================================================
-    // VISUAL ENGINE: ULTRA-FAST GPU-CLEAN EXPLOSIONS + MELODIC PULSES
+    // VISUAL ENGINE: NIGHT RAIN + GPU-CLEAN BATCHED EXPLOSIONS + MELODIC PULSES
     // =========================================================================
     function liftColor(rgb, amount) {
         return [
@@ -1086,38 +2201,61 @@ Sago.Visualizer = (() => {
         if (inFullscreen) {
             if (!fsCoverCache) refreshCoverCache();
             if (fsCoverCache) return fsCoverCache;
-            return { x: w * 0.34, y: h * 0.5, baseR: Math.min(w, h) * 0.22 };
+            fsFallbackEpicenter.x = w * 0.34;
+            fsFallbackEpicenter.y = h * 0.5;
+            fsFallbackEpicenter.baseR = Math.min(w, h) * 0.22;
+            return fsFallbackEpicenter;
         }
-        return { x: w * 0.5, y: h * 0.54, baseR: 28 };
+        mainEpicenter.x = w * 0.5;
+        mainEpicenter.y = h * 0.54;
+        mainEpicenter.baseR = 28;
+        return mainEpicenter;
     }
 
-    function triggerKickExplosion(strength, w, h, inFullscreen, isDrop, now) {
+    function spawnRainSplash(xNorm, yNorm, w, h, strength = 1) {
+        if (profile.maxSplashes <= 0) return;
+        pushCapped(rainSplashes, {
+            x: xNorm * w,
+            y: yNorm * h,
+            r: 1.5,
+            maxR: (7 + Math.random() * 11) * (0.8 + strength * 0.45),
+            speed: 0.55 + Math.random() * 0.38,
+            alpha: clamp(0.16 + strength * 0.14, 0.12, 0.36)
+        }, profile.maxSplashes);
+    }
+
+    function triggerKickExplosion(rawStrength, w, h, inFullscreen, isDrop, now) {
+        const strength = clamp(rawStrength * bassIntensityMult, 0.24, 1.25);
         const ep = getEpicenter(w, h, inFullscreen);
         const maxR = Math.hypot(w, h) * (isDrop ? 0.74 : 0.52);
 
-        // Rapid-fire discipline for back-to-back rap kicks (prevents muddy visual pileup!)
+        if (rainEnabled) {
+            rainShiver = Math.min(1, Math.max(rainShiver, isDrop ? 0.95 : strength * 0.52));
+            rainGust = Math.min(1, Math.max(rainGust, isDrop ? 0.85 : strength * 0.36));
+            if (profile.maxSplashes > 0 && (isDrop || strength > 0.55)) {
+                spawnRainSplash(0.15 + Math.random() * 0.70, 0.86 + Math.random() * 0.11, w, h, strength);
+            }
+        }
+
         const rapid = !isDrop && (now - lastKickVisualAt < 230);
         lastKickVisualAt = now;
 
-        // Crisp concentric shockwave ring (every rapid kick gets its own razor-clean distinct ring!)
-        if (shockwaves.length >= MAX_SHOCKWAVES) shockwaves.shift();
-        shockwaves.push({
+        pushCapped(shockwaves, {
             x: ep.x,
             y: ep.y,
             r: ep.baseR * (rapid ? 0.96 : 0.88),
             maxR: rapid ? maxR * 0.86 : maxR,
             speed: (isDrop ? 17.5 : (rapid ? 14.5 : 11.5)) + strength * (isDrop ? 9.0 : 6.0),
             drag: isDrop ? 0.968 : 0.960,
-            alpha: clamp((isDrop ? 0.88 : (rapid ? 0.56 : 0.64)) + strength * 0.22, 0.4, 0.95),
+            alpha: clamp((isDrop ? 0.88 : (rapid ? 0.56 : 0.64)) + strength * 0.22, 0.35, 0.95),
             lineWidth: isDrop ? (inFullscreen ? 3.8 : 5.2) : (inFullscreen ? 2.0 : 3.2),
             isDrop,
             soft: false,
             chromatic: isDrop ? 4.5 : (strength > 0.72 && !rapid ? 2.0 : 0)
-        });
+        }, profile.maxShockwaves);
 
-        if (isDrop) {
-            if (shockwaves.length >= MAX_SHOCKWAVES) shockwaves.shift();
-            shockwaves.push({
+        if (isDrop && profile.maxShockwaves >= 6) {
+            pushCapped(shockwaves, {
                 x: ep.x,
                 y: ep.y,
                 r: ep.baseR * 0.56,
@@ -1129,15 +2267,14 @@ Sago.Visualizer = (() => {
                 isDrop: false,
                 soft: false,
                 chromatic: 2.2
-            });
+            }, profile.maxShockwaves);
         }
 
-        // Volumetric radial shatter rays (budgeted cleanly on rapid kicks)
-        const rayCount = isDrop ? 16 : (rapid ? 2 : (strength > 0.60 ? 6 : 3));
+        const budgetScale = (profile === PERF_PROFILES.potato ? 0.45 : (profile === PERF_PROFILES.cinematic ? 1.15 : 0.9)) * (adaptiveThrottle ? 0.6 : 1.0);
+        const rayCount = Math.max(1, Math.round((isDrop ? 12 : (rapid ? 2 : (strength > 0.60 ? 5 : 3))) * budgetScale));
         for (let i = 0; i < rayCount; i++) {
-            if (rays.length >= MAX_RAYS) rays.shift();
             const angle = (Math.PI * 2 * i) / Math.max(1, rayCount) + Math.random() * 0.45;
-            rays.push({
+            pushCapped(rays, {
                 x: ep.x,
                 y: ep.y,
                 angle,
@@ -1148,21 +2285,19 @@ Sago.Visualizer = (() => {
                 life: 1,
                 decay: isDrop ? (0.028 + Math.random() * 0.015) : (0.044 + Math.random() * 0.022),
                 hot: isDrop || Math.random() > 0.5
-            });
+            }, profile.maxRays);
         }
 
-        // Explosive motion-trail ember shards (throttled neatly if pool is already lively)
-        const poolRatio = sparks.length / MAX_SPARKS;
-        let sparkCount = isDrop ? 42 : Math.round((rapid ? 6 : 10) + strength * (rapid ? 8 : 16));
-        if (!isDrop && poolRatio > 0.65) sparkCount = Math.max(4, Math.round(sparkCount * 0.45));
+        const poolRatio = sparks.length / Math.max(1, profile.maxSparks);
+        let sparkCount = Math.round((isDrop ? 28 : ((rapid ? 5 : 9) + strength * (rapid ? 7 : 13))) * budgetScale);
+        if (!isDrop && poolRatio > 0.65) sparkCount = Math.max(3, Math.round(sparkCount * 0.45));
 
         for (let i = 0; i < sparkCount; i++) {
-            if (sparks.length >= MAX_SPARKS) sparks.shift();
             const angle = Math.random() * Math.PI * 2;
             const spd = (isDrop ? 8.0 : 4.2) + Math.random() * (isDrop ? 16.5 : 9.5) * (0.55 + strength * 0.6);
             const sx = ep.x + Math.cos(angle) * ep.baseR * (0.82 + Math.random() * 0.25);
             const sy = ep.y + Math.sin(angle) * ep.baseR * (0.82 + Math.random() * 0.25);
-            sparks.push({
+            pushCapped(sparks, {
                 x: sx, y: sy, px: sx, py: sy,
                 vx: Math.cos(angle) * spd,
                 vy: Math.sin(angle) * spd,
@@ -1172,21 +2307,19 @@ Sago.Visualizer = (() => {
                 life: 1,
                 decay: isDrop ? (0.015 + Math.random() * 0.014) : (0.024 + Math.random() * 0.020),
                 tier: isDrop && Math.random() > 0.35 ? 2 : (Math.random() > 0.55 ? 1 : 0)
-            });
+            }, profile.maxSparks);
         }
 
-        // Controlled core flash (doesn't blind on rapid hits)
         coreFlash = Math.min(isDrop ? 1.0 : 0.72, Math.max(coreFlash, isDrop ? 0.96 : (rapid ? strength * 0.42 : strength * 0.56)));
-        if (inFullscreen && (isDrop || (!rapid && strength > 0.72))) {
+        if (inFullscreen && profile !== PERF_PROFILES.potato && (isDrop || (!rapid && strength > 0.72))) {
             shakePower = Math.min(1, Math.max(shakePower, isDrop ? 0.92 : strength * 0.34));
         }
     }
 
-    function triggerPianoRipple(strength, w, h, inFullscreen) {
+    function triggerPianoRipple(rawStrength, w, h, inFullscreen) {
+        const strength = clamp(rawStrength * bassIntensityMult, 0.18, 1.1);
         const ep = getEpicenter(w, h, inFullscreen);
-        // Graceful, crystalline melodic ripple for piano / classical / acoustic note attacks!
-        if (shockwaves.length >= MAX_SHOCKWAVES) shockwaves.shift();
-        shockwaves.push({
+        pushCapped(shockwaves, {
             x: ep.x,
             y: ep.y,
             r: ep.baseR * 0.95,
@@ -1198,38 +2331,37 @@ Sago.Visualizer = (() => {
             isDrop: false,
             soft: true,
             chromatic: 0
-        });
+        }, profile.maxShockwaves);
 
-        const count = Math.round(4 + strength * 6);
+        const count = Math.max(2, Math.round((4 + strength * 6) * (profile === PERF_PROFILES.potato ? 0.5 : 1)));
         for (let i = 0; i < count; i++) {
-            if (sparks.length >= MAX_SPARKS) sparks.shift();
             const angle = Math.random() * Math.PI * 2;
             const spd = 2.0 + Math.random() * 4.5 * strength;
             const sx = ep.x + Math.cos(angle) * ep.baseR * (0.9 + Math.random() * 0.25);
             const sy = ep.y + Math.sin(angle) * ep.baseR * (0.9 + Math.random() * 0.25);
-            sparks.push({
+            pushCapped(sparks, {
                 x: sx, y: sy, px: sx, py: sy,
                 vx: Math.cos(angle) * spd,
                 vy: Math.sin(angle) * spd - 0.6,
                 drag: 0.945,
-                gravity: -0.015, // Gentle upward float like illuminated dust on piano notes
+                gravity: -0.015,
                 size: 1.0 + Math.random() * 1.1,
                 life: 0.9,
                 decay: 0.018 + Math.random() * 0.015,
                 tier: 1
-            });
+            }, profile.maxSparks);
         }
         coreFlash = Math.min(0.45, Math.max(coreFlash, strength * 0.28));
     }
 
-    function triggerSnareCrack(strength, w, h, inFullscreen) {
+    function triggerSnareCrack(rawStrength, w, h, inFullscreen) {
+        const strength = clamp(rawStrength * bassIntensityMult, 0.2, 1.15);
         const ep = getEpicenter(w, h, inFullscreen);
-        const count = Math.round(2 + strength * 4);
+        const count = Math.max(1, Math.round((2 + strength * 4) * (profile === PERF_PROFILES.potato ? 0.5 : 1)));
         for (let i = 0; i < count; i++) {
-            if (fractures.length >= MAX_FRACTURES) fractures.shift();
             const angle = Math.random() * Math.PI * 2;
             const dist = ep.baseR * (0.98 + Math.random() * 0.75) + Math.random() * Math.min(w, h) * 0.12;
-            fractures.push({
+            pushCapped(fractures, {
                 x: ep.x + Math.cos(angle) * dist,
                 y: ep.y + Math.sin(angle) * dist,
                 angle: angle + (Math.random() - 0.5) * 0.8,
@@ -1237,16 +2369,110 @@ Sago.Visualizer = (() => {
                 life: 1,
                 decay: 0.062 + Math.random() * 0.032,
                 width: 1.0 + strength * 1.2
-            });
+            }, profile.maxFractures);
+        }
+    }
+
+    // =========================================================================
+    // "GECE YAĞMURU" (NIGHT RAIN & STREET MIST) — 2-Call Batched Zero-Alloc
+    // =========================================================================
+    function drawNightRainAndMist(ctx, dtScale, w, h, t, accent, bright, hot, inFullscreen) {
+        if (!rainEnabled) return;
+        if (!rainDrops.length) initRainPool();
+        if (!rainDrops.length) return;
+
+        const activeCount = Math.max(8, Math.round(rainDrops.length * rainIntensityMult));
+        const audioReactive = bassEnabled && syncSource !== "standby";
+        const speedBoost = audioReactive ? (1 + subLevel * 0.26 + energyLevel * 0.18 + rainGust * 0.35) : 1.0;
+        const slantRatio = 0.13 + Math.sin(t * 0.22) * 0.025 + (audioReactive ? rainGust * 0.09 : 0);
+        const shiverAmp = audioReactive ? (rainShiver * (inFullscreen ? 2.6 : 2.0)) : 0;
+
+        if (profile !== PERF_PROFILES.potato && !adaptiveThrottle) {
+            const sprite = ensureGlowSprite(accent, bright, hot);
+            const fogAlpha = clamp((0.055 + rainIntensityMult * 0.045 + (audioReactive ? bassLevel * 0.045 : 0)) * (inFullscreen ? 0.85 : 1.1), 0, 0.16);
+            const driftA = Math.sin(t * 0.14) * w * 0.14;
+            ctx.save();
+            ctx.globalAlpha *= fogAlpha;
+            ctx.drawImage(sprite, -w * 0.12 + driftA, h * 0.68, w * 1.24, h * 0.42);
+            ctx.restore();
+        }
+
+        const visMult = (0.55 + rainIntensityMult * 0.65) * (inFullscreen ? 0.92 : 1.24);
+        const lightLift = audioReactive ? (pianoPulse * 0.12 + beatPulse * 0.08) : 0;
+        const farAlpha = clamp((0.12 + lightLift) * visMult, 0.06, 0.34);
+        const nearAlpha = clamp((0.22 + lightLift * 1.3) * visMult, 0.10, 0.48);
+
+        ctx.lineCap = "round";
+        ctx.strokeStyle = `rgba(${accent[0]}, ${accent[1]}, ${accent[2]}, ${farAlpha.toFixed(3)})`;
+        ctx.lineWidth = 1.05;
+        ctx.beginPath();
+
+        for (let i = 0; i < activeCount; i++) {
+            const d = rainDrops[i];
+            if (d.near) continue;
+            d.y += d.speed * speedBoost * dtScale;
+            d.x += d.speed * slantRatio * speedBoost * dtScale;
+            if (d.y > 1.06 || d.x > 1.10) {
+                d.y = -0.06 - Math.random() * 0.08;
+                d.x = Math.random() * 1.16 - 0.14;
+            }
+            const jx = shiverAmp > 0.05 ? Math.sin(t * 42 + d.phase) * shiverAmp * 0.6 : 0;
+            const px = d.x * w + jx;
+            const py = d.y * h;
+            const len = d.len * (1 + (audioReactive ? beatPulse * 0.22 : 0));
+            ctx.moveTo(px, py);
+            ctx.lineTo(px + len * slantRatio, py + len);
+        }
+        ctx.stroke();
+
+        ctx.strokeStyle = `rgba(${bright[0]}, ${bright[1]}, ${bright[2]}, ${nearAlpha.toFixed(3)})`;
+        ctx.lineWidth = inFullscreen ? 1.3 : 1.45;
+        ctx.beginPath();
+
+        for (let i = 0; i < activeCount; i++) {
+            const d = rainDrops[i];
+            if (!d.near) continue;
+            d.y += d.speed * speedBoost * dtScale;
+            d.x += d.speed * slantRatio * speedBoost * dtScale;
+            if (d.y >= d.groundY || d.x > 1.10) {
+                if (d.y >= d.groundY && d.x > 0.02 && d.x < 0.98 && Math.random() < 0.28) {
+                    spawnRainSplash(d.x, d.groundY, w, h, 0.6 + (audioReactive ? beatPulse * 0.6 : 0));
+                }
+                d.y = -0.08 - Math.random() * 0.10;
+                d.x = Math.random() * 1.16 - 0.14;
+            }
+            const jx = shiverAmp > 0.05 ? Math.sin(t * 48 + d.phase) * shiverAmp : 0;
+            const px = d.x * w + jx;
+            const py = d.y * h;
+            const len = d.len * (1 + (audioReactive ? beatPulse * 0.28 + rainGust * 0.18 : 0));
+            ctx.moveTo(px, py);
+            ctx.lineTo(px + len * slantRatio, py + len);
+        }
+        ctx.stroke();
+
+        if (rainSplashes.length > 0) {
+            ctx.lineWidth = 1.0;
+            ctx.strokeStyle = `rgba(${bright[0]}, ${bright[1]}, ${bright[2]}, ${clamp(0.22 * visMult, 0.08, 0.38).toFixed(3)})`;
+            ctx.beginPath();
+            for (let i = rainSplashes.length - 1; i >= 0; i--) {
+                const sp = rainSplashes[i];
+                sp.r += sp.speed * dtScale;
+                if (sp.r >= sp.maxR) {
+                    swapRemove(rainSplashes, i);
+                    continue;
+                }
+                ctx.moveTo(sp.x + sp.r, sp.y);
+                ctx.ellipse(sp.x, sp.y, sp.r, sp.r * 0.23, 0, 0, Math.PI * 2);
+            }
+            ctx.stroke();
         }
     }
 
     function drawReactiveBackdrop(ctx, w, h, ep, accent, bright, hot, inFullscreen) {
         const sprite = ensureGlowSprite(accent, bright, hot);
-        const pulse = beatPulse * 0.65 + dropPulse * 0.85 + pianoPulse * 0.35 + subLevel * 0.40;
-        const boost = inFullscreen ? 0.92 : 1.28;
+        const pulse = (beatPulse * 0.65 + dropPulse * 0.85 + pianoPulse * 0.35 + subLevel * 0.40) * bassIntensityMult;
+        const boost = (inFullscreen ? 0.92 : 1.28) * clamp(0.65 + bassIntensityMult * 0.35, 0.7, 1.35);
 
-        // 1. Pre-rendered glow sprite blit (ZERO gradient allocation, blazing fast!)
         const coreR = (ep.baseR * 1.55 + Math.max(w, h) * (0.22 + pulse * 0.22)) * (1 - chargeLevel * 0.16);
         const coreAlpha = clamp((0.05 + energyLevel * 0.14 + beatPulse * 0.22 + pianoPulse * 0.12 + coreFlash * 0.38) * boost, 0, 0.78);
         if (coreAlpha > 0.015) {
@@ -1256,7 +2482,6 @@ Sago.Visualizer = (() => {
             ctx.restore();
         }
 
-        // 2. Pre-drop inward charge ring
         if (chargeLevel > 0.06) {
             const r = ep.baseR * (2.1 - chargeLevel * 1.05);
             ctx.strokeStyle = `rgba(${hot[0]}, ${hot[1]}, ${hot[2]}, ${(chargeLevel * 0.42).toFixed(3)})`;
@@ -1266,28 +2491,24 @@ Sago.Visualizer = (() => {
             ctx.stroke();
         }
 
-        // 3. Perimeter kinetic edge glow (replaces expensive CSS box-shadow repaints!)
-        const edgePower = clamp(beatPulse * 0.58 + dropPulse * 0.92 + pianoPulse * 0.24 + bassLevel * 0.18, 0, 1);
-        if (edgePower > 0.04) {
-            const alpha = clamp(edgePower * (inFullscreen ? 0.20 : 0.38), 0, 0.48);
-            const band = Math.round(Math.min(w, h) * (inFullscreen ? 0.05 : 0.08) * (0.7 + edgePower * 0.6));
-            ctx.save();
-            ctx.globalAlpha *= alpha;
-            // Blit stretched edge sprites along top/bottom/sides -> 0 gradient creation!
-            ctx.drawImage(sprite, -w * 0.2, h - band * 2.2, w * 1.4, band * 4.4);
-            ctx.drawImage(sprite, -w * 0.2, -band * 2.2, w * 1.4, band * 4.4);
-            if (!inFullscreen) {
-                ctx.drawImage(sprite, -band * 2.4, -h * 0.1, band * 4.8, h * 1.2);
-                ctx.drawImage(sprite, w - band * 2.4, -h * 0.1, band * 4.8, h * 1.2);
+        if (profile.edgeGlow && !adaptiveThrottle) {
+            const edgePower = clamp((beatPulse * 0.58 + dropPulse * 0.92 + pianoPulse * 0.24 + bassLevel * 0.18) * bassIntensityMult, 0, 1);
+            if (edgePower > 0.06) {
+                const alpha = clamp(edgePower * (inFullscreen ? 0.18 : 0.34), 0, 0.44);
+                const band = Math.round(Math.min(w, h) * (inFullscreen ? 0.045 : 0.068) * (0.7 + edgePower * 0.5));
+                ctx.save();
+                ctx.globalAlpha *= alpha;
+                ctx.drawImage(sprite, -w * 0.12, h - band * 1.9, w * 1.24, band * 3.8);
+                ctx.drawImage(sprite, -w * 0.12, -band * 1.9, w * 1.24, band * 3.8);
+                ctx.restore();
             }
-            ctx.restore();
         }
     }
 
     function drawFullscreenCoverCorona(ctx, ep, accent, bright, hot, t) {
         if (energyLevel < 0.015 && beatPulse < 0.015 && pianoPulse < 0.015) return;
-        const segments = 48;
-        const baseR = ep.baseR * (1.03 + beatPulse * 0.075 + dropPulse * 0.11 + pianoPulse * 0.03);
+        const segments = profile.coronaSegments;
+        const baseR = ep.baseR * (1.03 + (beatPulse * 0.075 + dropPulse * 0.11 + pianoPulse * 0.03) * bassIntensityMult);
 
         ctx.beginPath();
         for (let i = 0; i <= segments; i++) {
@@ -1296,7 +2517,7 @@ Sago.Visualizer = (() => {
             const bandIdx = Math.floor((idx / segments) * BAND_COUNT) % BAND_COUNT;
             const mirrorIdx = bandIdx < BAND_COUNT / 2 ? bandIdx : BAND_COUNT - 1 - bandIdx;
             const bVal = smoothBands[mirrorIdx] || 0;
-            const spike = bVal * (24 + beatPulse * 30 + dropPulse * 42 + pianoPulse * 16);
+            const spike = bVal * (24 + beatPulse * 30 + dropPulse * 42 + pianoPulse * 16) * bassIntensityMult;
             const r = baseR + spike;
             const px = ep.x + Math.cos(angle) * r;
             const py = ep.y + Math.sin(angle) * r;
@@ -1318,33 +2539,30 @@ Sago.Visualizer = (() => {
             sw.speed *= Math.pow(sw.drag, dtScale);
             const progress = sw.r / sw.maxR;
             if (progress >= 1 || sw.speed < 0.35) {
-                shockwaves.splice(i, 1);
+                swapRemove(shockwaves, i);
                 continue;
             }
 
             const fade = Math.pow(1 - progress, sw.soft ? 1.35 : 1.6);
             const a = sw.alpha * fade;
 
-            // Chromatic split ghost ring on drops/heavy kicks
-            if (sw.chromatic > 0 && fade > 0.14) {
+            if (sw.chromatic > 0 && fade > 0.24 && profile !== PERF_PROFILES.potato && !adaptiveThrottle) {
                 const offset = sw.chromatic * (1 - progress * 0.5);
                 ctx.beginPath();
                 ctx.arc(sw.x - offset, sw.y, sw.r + offset * 0.5, 0, Math.PI * 2);
-                ctx.strokeStyle = `rgba(${accent[0]}, ${accent[1]}, ${accent[2]}, ${(a * 0.42).toFixed(3)})`;
+                ctx.strokeStyle = `rgba(${accent[0]}, ${accent[1]}, ${accent[2]}, ${(a * 0.40).toFixed(3)})`;
                 ctx.lineWidth = Math.max(1, sw.lineWidth * 0.65);
                 ctx.stroke();
             }
 
-            // Soft luminous halo ring (fast pure arc stroke, zero gradient allocation!)
-            if (!sw.soft) {
+            if (!sw.soft && fade > 0.22 && profile !== PERF_PROFILES.potato && !adaptiveThrottle) {
                 ctx.beginPath();
                 ctx.arc(sw.x, sw.y, sw.r, 0, Math.PI * 2);
-                ctx.strokeStyle = `rgba(${bright[0]}, ${bright[1]}, ${bright[2]}, ${(a * 0.22).toFixed(3)})`;
-                ctx.lineWidth = (sw.isDrop ? 18 : 10) * (1 - progress * 0.5);
+                ctx.strokeStyle = `rgba(${bright[0]}, ${bright[1]}, ${bright[2]}, ${(a * 0.20).toFixed(3)})`;
+                ctx.lineWidth = (sw.isDrop ? 10 : 6) * (1 - progress * 0.5);
                 ctx.stroke();
             }
 
-            // Razor-sharp leading shock front
             ctx.beginPath();
             ctx.arc(sw.x, sw.y, sw.r, 0, Math.PI * 2);
             const col = sw.soft ? bright : hot;
@@ -1354,80 +2572,106 @@ Sago.Visualizer = (() => {
         }
     }
 
+    // Batched shatter rays (4 stroke calls max instead of up to 36)
     function drawShatterRays(ctx, dtScale, bright, hot) {
         if (!rays.length) return;
-        ctx.lineCap = "round";
         for (let i = rays.length - 1; i >= 0; i--) {
             const r = rays[i];
             r.innerR += r.speed * dtScale;
             r.speed *= Math.pow(0.952, dtScale);
             r.life -= r.decay * dtScale;
-            if (r.life <= 0) {
-                rays.splice(i, 1);
-                continue;
-            }
-            const cos = Math.cos(r.angle);
-            const sin = Math.sin(r.angle);
-            const x0 = r.x + cos * r.innerR;
-            const y0 = r.y + sin * r.innerR;
-            const len = r.length * (0.35 + r.life * 0.85);
-            const col = r.hot ? hot : bright;
+            if (r.life <= 0) swapRemove(rays, i);
+        }
+        if (!rays.length) return;
 
-            ctx.strokeStyle = `rgba(${col[0]}, ${col[1]}, ${col[2]}, ${(r.life * 0.72).toFixed(3)})`;
-            ctx.lineWidth = r.width * (0.45 + r.life * 0.7);
+        ctx.lineCap = "round";
+        const passes = [
+            { col: bright, hotFlag: false, hi: false, alpha: 0.24, width: 1.1 },
+            { col: bright, hotFlag: false, hi: true, alpha: 0.56, width: 1.6 },
+            { col: hot, hotFlag: true, hi: false, alpha: 0.30, width: 1.3 },
+            { col: hot, hotFlag: true, hi: true, alpha: 0.68, width: 2.1 }
+        ];
+        for (let p = 0; p < passes.length; p++) {
+            const pass = passes[p];
+            let hasAny = false;
             ctx.beginPath();
-            ctx.moveTo(x0, y0);
-            ctx.lineTo(x0 + cos * len, y0 + sin * len);
-            ctx.stroke();
+            for (let i = 0; i < rays.length; i++) {
+                const r = rays[i];
+                if (r.hot !== pass.hotFlag || (r.life >= 0.48) !== pass.hi) continue;
+                const cos = Math.cos(r.angle);
+                const sin = Math.sin(r.angle);
+                const x0 = r.x + cos * r.innerR;
+                const y0 = r.y + sin * r.innerR;
+                const len = r.length * (0.35 + r.life * 0.85);
+                ctx.moveTo(x0, y0);
+                ctx.lineTo(x0 + cos * len, y0 + sin * len);
+                hasAny = true;
+            }
+            if (hasAny) {
+                ctx.strokeStyle = `rgba(${pass.col[0]}, ${pass.col[1]}, ${pass.col[2]}, ${pass.alpha})`;
+                ctx.lineWidth = pass.width;
+                ctx.stroke();
+            }
         }
     }
 
+    // Batched snare fractures (2 stroke calls max instead of up to 24)
     function drawSnareFractures(ctx, dtScale, hot) {
         if (!fractures.length) return;
-        ctx.lineCap = "round";
         for (let i = fractures.length - 1; i >= 0; i--) {
             const f = fractures[i];
             f.life -= f.decay * dtScale;
-            if (f.life <= 0) {
-                fractures.splice(i, 1);
-                continue;
-            }
-            const half = f.len * 0.5 * (1.2 - f.life * 0.35);
-            const dx = Math.cos(f.angle) * half;
-            const dy = Math.sin(f.angle) * half;
-            ctx.strokeStyle = `rgba(${hot[0]}, ${hot[1]}, ${hot[2]}, ${(f.life * 0.76).toFixed(3)})`;
-            ctx.lineWidth = f.width * f.life;
+            if (f.life <= 0) swapRemove(fractures, i);
+        }
+        if (!fractures.length) return;
+
+        ctx.lineCap = "round";
+        for (let hi = 0; hi <= 1; hi++) {
+            let hasAny = false;
             ctx.beginPath();
-            ctx.moveTo(f.x - dx, f.y - dy);
-            ctx.lineTo(f.x + dx, f.y + dy);
-            ctx.stroke();
+            for (let i = 0; i < fractures.length; i++) {
+                const f = fractures[i];
+                if ((f.life >= 0.45 ? 1 : 0) !== hi) continue;
+                const half = f.len * 0.5 * (1.2 - f.life * 0.35);
+                const dx = Math.cos(f.angle) * half;
+                const dy = Math.sin(f.angle) * half;
+                ctx.moveTo(f.x - dx, f.y - dy);
+                ctx.lineTo(f.x + dx, f.y + dy);
+                hasAny = true;
+            }
+            if (hasAny) {
+                ctx.strokeStyle = `rgba(${hot[0]}, ${hot[1]}, ${hot[2]}, ${hi ? 0.68 : 0.28})`;
+                ctx.lineWidth = hi ? 1.6 : 1.0;
+                ctx.stroke();
+            }
         }
     }
 
+    // Batched ambient + sparks (max 6 stroke calls instead of up to 220!)
     function drawSparksAndAmbient(ctx, dtScale, w, h, t, playing, accent, bright, hot, inFullscreen) {
         const sizeBoost = inFullscreen ? 1 : 1.35;
         const driftMult = playing ? 0.65 + energyLevel * 2.0 + beatPulse * 2.4 + highLevel * 1.3 : 0.30;
 
-        // Batched ambient ash/ember field
-        ctx.fillStyle = `rgba(${bright[0]}, ${bright[1]}, ${bright[2]}, ${(0.24 + highLevel * 0.28 + beatPulse * 0.16).toFixed(3)})`;
-        ctx.beginPath();
-        for (let i = 0; i < ambient.length; i++) {
-            const p = ambient[i];
-            p.x += (p.vx + Math.sin(t * 0.6 + p.phase) * 0.00007) * driftMult * dtScale;
-            p.y += p.vy * driftMult * dtScale;
-            if (p.y < -0.02) { p.y = 1.02; p.x = Math.random(); }
-            if (p.x < -0.02) p.x = 1.02;
-            if (p.x > 1.02) p.x = -0.02;
-            const rad = p.size * sizeBoost * (0.85 + beatPulse * 0.32);
-            const px = p.x * w;
-            const py = p.y * h;
-            ctx.moveTo(px + rad, py);
-            ctx.arc(px, py, rad, 0, Math.PI * 2);
+        if (ambient.length > 0) {
+            ctx.fillStyle = `rgba(${bright[0]}, ${bright[1]}, ${bright[2]}, ${(0.22 + highLevel * 0.28 + beatPulse * 0.16).toFixed(3)})`;
+            ctx.beginPath();
+            for (let i = 0; i < ambient.length; i++) {
+                const p = ambient[i];
+                p.x += (p.vx + Math.sin(t * 0.6 + p.phase) * 0.00007) * driftMult * dtScale;
+                p.y += p.vy * driftMult * dtScale;
+                if (p.y < -0.02) { p.y = 1.02; p.x = Math.random(); }
+                if (p.x < -0.02) p.x = 1.02;
+                if (p.x > 1.02) p.x = -0.02;
+                const rad = p.size * sizeBoost * (0.85 + beatPulse * 0.32);
+                const px = p.x * w;
+                const py = p.y * h;
+                ctx.moveTo(px + rad, py);
+                ctx.arc(px, py, rad, 0, Math.PI * 2);
+            }
+            ctx.fill();
         }
-        ctx.fill();
 
         if (!sparks.length) return;
-        ctx.lineCap = "round";
         for (let i = sparks.length - 1; i >= 0; i--) {
             const s = sparks[i];
             s.px = s.x;
@@ -1438,17 +2682,42 @@ Sago.Visualizer = (() => {
             s.vx *= d;
             s.vy = s.vy * d + s.gravity * dtScale;
             s.life -= s.decay * dtScale;
-            if (s.life <= 0) {
-                sparks.splice(i, 1);
-                continue;
-            }
-            const col = s.tier === 2 && s.life > 0.5 ? hot : (s.tier >= 1 && s.life > 0.32 ? bright : accent);
-            ctx.strokeStyle = `rgba(${col[0]}, ${col[1]}, ${col[2]}, ${clamp(s.life * 0.90, 0, 0.94).toFixed(3)})`;
-            ctx.lineWidth = s.size * sizeBoost * (0.45 + s.life * 0.72);
+            if (s.life <= 0) swapRemove(sparks, i);
+        }
+        if (!sparks.length) return;
+
+        ctx.lineCap = "round";
+        // 5 visual buckets covering hot/bright/accent × high/mid/low life
+        const buckets = [
+            { col: accent, alpha: 0.26, lw: 1.25 * sizeBoost },
+            { col: accent, alpha: 0.58, lw: 1.65 * sizeBoost },
+            { col: bright, alpha: 0.44, lw: 1.50 * sizeBoost },
+            { col: bright, alpha: 0.76, lw: 1.95 * sizeBoost },
+            { col: hot, alpha: 0.88, lw: 2.35 * sizeBoost }
+        ];
+
+        for (let b = 0; b < buckets.length; b++) {
+            const bk = buckets[b];
+            let hasAny = false;
             ctx.beginPath();
-            ctx.moveTo(s.px, s.py);
-            ctx.lineTo(s.x, s.y);
-            ctx.stroke();
+            for (let i = 0; i < sparks.length; i++) {
+                const s = sparks[i];
+                let idx;
+                if (s.tier === 2 && s.life > 0.50) idx = 4;
+                else if (s.tier >= 1 && s.life > 0.55) idx = 3;
+                else if (s.tier >= 1 && s.life > 0.30) idx = 2;
+                else if (s.life > 0.42) idx = 1;
+                else idx = 0;
+                if (idx !== b) continue;
+                ctx.moveTo(s.px, s.py);
+                ctx.lineTo(s.x, s.y);
+                hasAny = true;
+            }
+            if (hasAny) {
+                ctx.strokeStyle = `rgba(${bk.col[0]}, ${bk.col[1]}, ${bk.col[2]}, ${bk.alpha})`;
+                ctx.lineWidth = bk.lw;
+                ctx.stroke();
+            }
         }
     }
 
@@ -1456,13 +2725,12 @@ Sago.Visualizer = (() => {
     // MAIN 60FPS RENDER & SYNC LOOP
     // =========================================================================
     function drawFrame(now) {
-        if (!enabled) {
+        if (!isAnyLayerEnabled()) {
             rafId = 0;
             return;
         }
         rafId = requestAnimationFrame(drawFrame);
 
-        // Skip rendering completely when minimized/covered -> zero Alt+Tab debt!
         if (isPageHidden) {
             lastFrameTime = 0;
             wsLive.kick = 0;
@@ -1475,8 +2743,21 @@ Sago.Visualizer = (() => {
         const rawDt = lastFrameTime ? (now - lastFrameTime) : 16.67;
         lastFrameTime = now;
 
-        // Clean recovery after Alt+Tab pause (>120ms gap): flush stale queued spikes!
-        if (rawDt > 120) {
+        // Periodically self-heal mainCanvas if Spotify React remounts .Root__top-container
+        if (now - lastAttachCheckAt > 1500) {
+            lastAttachCheckAt = now;
+            ensureMainCanvasAttached();
+        }
+
+        // Watchdog: if WS/SSE stays silently dead > 3.8s, cleanly tear down & reconnect!
+        if (bassEnabled && !loopbackActive && wsConnected && (now - wsLastPacketAt > WS_STALE_RECONNECT_MS)) {
+            teardownBridge();
+            bridgeAttemptIdx = 0;
+            bridgeCycleFailures = 0;
+            scheduleBridgeRetry(400);
+        }
+
+        if (rawDt > 260) {
             wsLive.kick = 0;
             wsLive.snare = 0;
             wsLive.piano = 0;
@@ -1484,9 +2765,11 @@ Sago.Visualizer = (() => {
             return;
         }
 
-        const dtMs = clamp(rawDt, 4, 42);
+        const dtMs = clamp(rawDt, 4, 34);
         avgFrameMs = avgFrameMs * 0.92 + dtMs * 0.08;
         smoothFps = Math.round(1000 / Math.max(1, avgFrameMs));
+        if (!adaptiveThrottle && avgFrameMs > 23.0) adaptiveThrottle = true;
+        else if (adaptiveThrottle && avgFrameMs < 18.5) adaptiveThrottle = false;
         const dtScale = dtMs / 16.6667;
         const t = now / 1000;
 
@@ -1505,60 +2788,62 @@ Sago.Visualizer = (() => {
             sparks.length = 0;
             rays.length = 0;
             fractures.length = 0;
+            rainSplashes.length = 0;
             lastTarget = activeCanvas;
             if (inFullscreen) refreshCoverCache();
         }
 
-        const w = inFullscreen ? (fsW || sizeCanvas(fsCanvas, fsCtx, false).w) : (mainW || sizeCanvas(mainCanvas, mainCtx, true).w);
-        const h = inFullscreen ? fsH : mainH;
-        if (w < 10 || h < 10) return;
+        let w = inFullscreen ? fsW : mainW;
+        let h = inFullscreen ? fsH : mainH;
+        if (w < 10 || h < 10) {
+            const sized = sizeCanvas(activeCanvas, ctx, !inFullscreen);
+            w = sized.w;
+            h = sized.h;
+            if (w < 10 || h < 10) return;
+        }
 
         try {
-            const playing = typeof Spicetify.Player.isPlaying === "function" ? Spicetify.Player.isPlaying() : false;
-            const posSec = (Spicetify.Player.getProgress?.() || 0) / 1000;
+            const playing = safeIsPlaying();
+            const posSec = safeGetProgressSec();
 
             let frame = null;
-            const wsFresh = wsConnected && (now - wsLastPacketAt < 900);
-
-            // Watchdog: recover automatically from half-open/zombie sockets or missed retries
-            if (wsConnected && (now - wsLastPacketAt > 2600)) {
-                teardownBridge();
-                bridgeAttemptIdx = 0;
-                scheduleBridgeRetry(250);
-            } else if (!ws && !sse && !httpPollTimer && !bridgeRetryTimer) {
-                scheduleBridgeRetry(400);
-            }
-
-            if (wsFresh) {
-                setSyncSource("wasapi");
-                frame = {
-                    sub: wsLive.sub,
-                    bass: wsLive.bass,
-                    mid: wsLive.mid,
-                    high: wsLive.high,
-                    energy: wsLive.energy,
-                    kick: wsLive.kick,
-                    snare: wsLive.snare,
-                    piano: wsLive.piano,
-                    drop: wsLive.drop,
-                    anticipation: 0,
-                    bands: wsLive.bands
-                };
-                wsLive.kick = 0;
-                wsLive.snare = 0;
-                wsLive.piano = 0;
-                wsLive.drop = 0;
-            } else if (loopbackActive) {
-                setSyncSource("loopback");
-                frame = sampleLoopback(now);
-            } else if (compiledTrack) {
-                setSyncSource("spotify");
-                frame = playing ? sampleSpotifyTimeline(posSec) : null;
+            if (bassEnabled) {
+                const wsFresh = wsConnected && (now - wsLastPacketAt < WS_FRESH_TIMEOUT_MS);
+                if (wsFresh) {
+                    setSyncSource("wasapi");
+                    liveFrameObj.sub = wsLive.sub;
+                    liveFrameObj.bass = wsLive.bass;
+                    liveFrameObj.mid = wsLive.mid;
+                    liveFrameObj.high = wsLive.high;
+                    liveFrameObj.energy = wsLive.energy;
+                    liveFrameObj.kick = wsLive.kick;
+                    liveFrameObj.snare = wsLive.snare;
+                    liveFrameObj.piano = wsLive.piano;
+                    liveFrameObj.drop = wsLive.drop;
+                    liveFrameObj.anticipation = 0;
+                    liveFrameObj.bands = wsLive.bands;
+                    frame = liveFrameObj;
+                    wsLive.kick = 0;
+                    wsLive.snare = 0;
+                    wsLive.piano = 0;
+                    wsLive.drop = 0;
+                } else if (loopbackActive) {
+                    setSyncSource("loopback");
+                    frame = sampleLoopback(now);
+                } else if (compiledTrack) {
+                    setSyncSource("spotify");
+                    frame = playing ? sampleSpotifyTimeline(posSec) : null;
+                } else {
+                    setSyncSource("standby");
+                }
             } else {
                 setSyncSource("standby");
             }
 
-            if (frame && playing) {
+            // Accept live bridge/loopback audio even if Spicetify.Player.isPlaying() briefly lags during startup
+            const hasLiveAudio = Boolean(frame && (playing || ((syncSource === "wasapi" || syncSource === "loopback") && (frame.energy > 0.015 || frame.kick > 0 || frame.piano > 0))));
+
+            if (bassEnabled && hasLiveAudio) {
                 const attackA = clamp(0.68 * dtScale, 0, 1);
                 const decayA = clamp(0.18 * dtScale, 0, 1);
                 subLevel = frame.sub > subLevel ? lerp(subLevel, frame.sub, attackA) : lerp(subLevel, frame.sub, decayA);
@@ -1619,10 +2904,14 @@ Sago.Visualizer = (() => {
             snarePulse *= Math.pow(0.76, dtScale);
             pianoPulse *= Math.pow(0.86, dtScale);
             coreFlash *= Math.pow(0.81, dtScale);
+            rainShiver *= Math.pow(0.80, dtScale);
+            rainGust *= Math.pow(0.92, dtScale);
             if (beatPulse < 0.004) beatPulse = 0;
             if (dropPulse < 0.004) dropPulse = 0;
             if (pianoPulse < 0.004) pianoPulse = 0;
             if (coreFlash < 0.004) coreFlash = 0;
+            if (rainShiver < 0.005) rainShiver = 0;
+            if (rainGust < 0.005) rainGust = 0;
 
             if (shakePower > 0.01) {
                 const amp = shakePower * 5.5;
@@ -1636,13 +2925,17 @@ Sago.Visualizer = (() => {
             }
 
             const palette = Sago.Engine.getPalette();
-            const accent = boostSaturation(palette.accent, 1.38);
-            const bright = liftColor(accent, 0.42);
-            const hot = liftColor(accent, 0.80);
+            updateDerivedColors(palette.accent);
+            const accent = cachedAccent;
+            const bright = cachedBright;
+            const hot = cachedHot;
             const ep = getEpicenter(w, h, inFullscreen);
 
             ctx.clearRect(0, 0, w, h);
-            if (introAttenuation < 0.03) return;
+            if (introAttenuation < 0.03) {
+                consecutiveErrors = 0;
+                return;
+            }
 
             ctx.save();
             ctx.globalAlpha = introAttenuation;
@@ -1650,29 +2943,45 @@ Sago.Visualizer = (() => {
                 ctx.translate(shakeX, shakeY);
             }
 
-            drawReactiveBackdrop(ctx, w, h, ep, accent, bright, hot, inFullscreen);
-
-            ctx.globalCompositeOperation = "lighter";
-            if (inFullscreen) {
-                drawFullscreenCoverCorona(ctx, ep, accent, bright, hot, t);
+            if (rainEnabled) {
+                drawNightRainAndMist(ctx, dtScale, w, h, t, accent, bright, hot, inFullscreen);
             }
-            drawShockwaves(ctx, dtScale, accent, bright, hot);
-            drawShatterRays(ctx, dtScale, bright, hot);
-            drawSnareFractures(ctx, dtScale, hot);
-            drawSparksAndAmbient(ctx, dtScale, w, h, t, playing, accent, bright, hot, inFullscreen);
+
+            if (bassEnabled) {
+                drawReactiveBackdrop(ctx, w, h, ep, accent, bright, hot, inFullscreen);
+                ctx.globalCompositeOperation = "lighter";
+                if (inFullscreen) {
+                    drawFullscreenCoverCorona(ctx, ep, accent, bright, hot, t);
+                }
+                drawShockwaves(ctx, dtScale, accent, bright, hot);
+                drawShatterRays(ctx, dtScale, bright, hot);
+                drawSnareFractures(ctx, dtScale, hot);
+                drawSparksAndAmbient(ctx, dtScale, w, h, t, hasLiveAudio || playing, accent, bright, hot, inFullscreen);
+            }
 
             ctx.restore();
+            consecutiveErrors = 0;
         } catch (error) {
-            console.warn("[Sago UI] Visualizer stopped after error:", error);
-            setEnabled(false);
+            consecutiveErrors++;
+            if (consecutiveErrors === 1) {
+                console.warn("[Sago UI] Visualizer frame error (retrying):", error);
+            }
+            if (consecutiveErrors >= 25) {
+                console.warn("[Sago UI] Visualizer paused after repeated errors:", error);
+                if (rafId) {
+                    cancelAnimationFrame(rafId);
+                    rafId = 0;
+                }
+            }
         }
     }
 
     function getTelemetry() {
         return {
-            synced: syncSource !== "standby",
+            synced: bassEnabled && syncSource !== "standby",
             source: syncSource,
             transport: bridgeMode,
+            intensityMult: bassIntensityMult,
             sub: subLevel,
             bass: bassLevel,
             mid: midLevel,
@@ -1690,34 +2999,33 @@ Sago.Visualizer = (() => {
         return {
             fps: smoothFps,
             frameMs: Number(avgFrameMs.toFixed(2)),
+            perfMode: Sago.Settings.get("perfMode"),
             source: syncSource,
             transport: bridgeMode || "none",
             db: wsLive.db,
             shockwaves: shockwaves.length,
             sparks: sparks.length,
             rays: rays.length,
+            rain: rainEnabled ? Math.round(rainDrops.length * rainIntensityMult) : 0,
             counts: { kicks: kickCount, piano: pianoCount, drops: dropCount }
         };
     }
 
-    function setEnabled(next) {
-        enabled = Boolean(next);
-        if (mainCanvas) mainCanvas.classList.toggle("hidden", !enabled);
-        if (fsCanvas) fsCanvas.classList.toggle("hidden", !enabled);
-        if (enabled) {
-            resizeAll();
-            bridgeAttemptIdx = 0;
-            connectWsBridge();
-            lastFrameTime = 0;
-            if (!rafId) rafId = requestAnimationFrame(drawFrame);
-        } else {
-            if (rafId) {
-                cancelAnimationFrame(rafId);
-                rafId = 0;
+    function syncLayerStates() {
+        const active = isAnyLayerEnabled();
+        ensureMainCanvasAttached();
+        if (mainCanvas) mainCanvas.classList.toggle("hidden", !active);
+        if (fsCanvas) fsCanvas.classList.toggle("hidden", !active);
+
+        if (bassEnabled) {
+            bridgeCycleFailures = 0;
+            if (!loopbackActive && !wsConnected) {
+                bridgeAttemptIdx = 0;
+                connectWsBridge();
             }
+        } else {
             teardownBridge();
-            if (mainCtx && mainCanvas) mainCtx.clearRect(0, 0, mainW || mainCanvas.width, mainH || mainCanvas.height);
-            if (fsCtx && fsCanvas) fsCtx.clearRect(0, 0, fsW || fsCanvas.width, fsH || fsCanvas.height);
+            if (loopbackActive) stopLoopback();
             shockwaves.length = 0;
             sparks.length = 0;
             rays.length = 0;
@@ -1726,19 +3034,57 @@ Sago.Visualizer = (() => {
             dropPulse = 0;
             pianoPulse = 0;
             energyLevel = 0;
+            setSyncSource("standby");
         }
+
+        if (rainEnabled) {
+            if (!rainDrops.length) initRainPool();
+        } else {
+            rainSplashes.length = 0;
+            rainShiver = 0;
+            rainGust = 0;
+        }
+
+        if (active) {
+            consecutiveErrors = 0;
+            resizeAll();
+            lastFrameTime = 0;
+            if (!rafId) rafId = requestAnimationFrame(drawFrame);
+        } else {
+            if (rafId) {
+                cancelAnimationFrame(rafId);
+                rafId = 0;
+            }
+            if (mainCtx && mainCanvas) mainCtx.clearRect(0, 0, mainW || mainCanvas.width, mainH || mainCanvas.height);
+            if (fsCtx && fsCanvas) fsCtx.clearRect(0, 0, fsW || fsCanvas.width, fsH || fsCanvas.height);
+        }
+    }
+
+    function setEnabled(next) {
+        bassEnabled = Boolean(next);
+        syncLayerStates();
     }
 
     function attachFullscreenCanvas(cvs) {
         fsCanvas = cvs;
         fsCtx = cvs ? cvs.getContext("2d") : null;
         if (fsCanvas) {
-            fsCanvas.classList.toggle("hidden", !enabled);
+            if (!rainDrops.length) initRainPool();
+            if (!ambient.length) initAmbient();
+            fsCanvas.classList.toggle("hidden", !isAnyLayerEnabled());
             sizeCanvas(fsCanvas, fsCtx, false);
         }
     }
 
     async function init() {
+        bassEnabled = Boolean(Sago.Settings.get("bassTheme"));
+        rainEnabled = Boolean(Sago.Settings.get("nightRain"));
+        bassIntensityMult = (Number(Sago.Settings.get("bassIntensity")) || 100) / 100;
+        rainIntensityMult = (Number(Sago.Settings.get("rainIntensity")) || 65) / 100;
+        profile = PERF_PROFILES[Sago.Settings.get("perfMode")] || PERF_PROFILES.balanced;
+        initAmbient();
+        initRainPool();
+
         let container = document.querySelector(".Root__top-container");
         while (!container) {
             await new Promise(resolve => setTimeout(resolve, 100));
@@ -1750,39 +3096,95 @@ Sago.Visualizer = (() => {
         mainCtx = mainCanvas.getContext("2d");
         if (!mainCtx) return;
 
-        initAmbient();
         container.prepend(mainCanvas);
-        resizeAll();
+        observedContainer = container;
+        applyPerfProfile();
+
         window.addEventListener("resize", resizeAll);
         if (typeof ResizeObserver === "function") {
-            new ResizeObserver(resizeAll).observe(container);
+            resizeObserver = new ResizeObserver(resizeAll);
+            resizeObserver.observe(container);
         }
 
         document.addEventListener("visibilitychange", () => {
             isPageHidden = Boolean(document.hidden);
             if (!isPageHidden) {
                 lastFrameTime = 0;
+                consecutiveErrors = 0;
                 wsLive.kick = 0;
                 wsLive.snare = 0;
                 wsLive.piano = 0;
                 wsLive.drop = 0;
-                if (enabled && (!wsConnected || (performance.now() - wsLastPacketAt > 1500))) {
-                    teardownBridge();
-                    bridgeAttemptIdx = 0;
-                    connectWsBridge();
+                ensureMainCanvasAttached();
+                resizeAll();
+                if (isAnyLayerEnabled() && !rafId) {
+                    rafId = requestAnimationFrame(drawFrame);
                 }
+                if (bassEnabled && !loopbackActive) {
+                    nudgeBridgeReconnect(false);
+                }
+            }
+        });
+
+        window.addEventListener("focus", () => {
+            if (isPageHidden) isPageHidden = Boolean(document.hidden);
+            ensureMainCanvasAttached();
+            if (isAnyLayerEnabled() && !rafId) {
+                consecutiveErrors = 0;
+                lastFrameTime = 0;
+                rafId = requestAnimationFrame(drawFrame);
+            }
+            if (bassEnabled && !loopbackActive) {
+                nudgeBridgeReconnect(false);
             }
         });
 
         Spicetify.Player.addEventListener("songchange", () => {
             setTimeout(() => loadTrackAnalysis(0), 80);
+            if (bassEnabled && !loopbackActive) nudgeBridgeReconnect(false);
+            if (isAnyLayerEnabled() && !rafId) {
+                consecutiveErrors = 0;
+                lastFrameTime = 0;
+                rafId = requestAnimationFrame(drawFrame);
+            }
         });
+
+        Spicetify.Player.addEventListener("onplaypause", () => {
+            if (safeIsPlaying() && bassEnabled && !loopbackActive) {
+                nudgeBridgeReconnect(false);
+            }
+        });
+
         Sago.Settings.onChange((name, val) => {
-            if (name === "bassTheme") setEnabled(val);
+            if (name === "bassTheme") {
+                bassEnabled = Boolean(val);
+                syncLayerStates();
+            } else if (name === "nightRain") {
+                rainEnabled = Boolean(val);
+                syncLayerStates();
+            } else if (name === "bassIntensity") {
+                bassIntensityMult = (Number(val) || 100) / 100;
+            } else if (name === "rainIntensity") {
+                rainIntensityMult = (Number(val) || 65) / 100;
+            } else if (name === "perfMode") {
+                applyPerfProfile();
+            } else if (name === "language") {
+                notifyStatusListeners();
+            }
         });
 
         loadTrackAnalysis(0);
-        setEnabled(Sago.Settings.get("bassTheme"));
+        syncLayerStates();
+        // Post-hydration safety pass after Spotify finishes initial layout
+        setTimeout(() => {
+            ensureMainCanvasAttached();
+            resizeAll();
+            if (isAnyLayerEnabled() && !rafId) {
+                lastFrameTime = 0;
+                rafId = requestAnimationFrame(drawFrame);
+            }
+            if (bassEnabled && !loopbackActive) nudgeBridgeReconnect(false);
+        }, 700);
     }
 
     return {
@@ -1790,11 +3192,13 @@ Sago.Visualizer = (() => {
         setEnabled,
         attachFullscreenCanvas,
         refreshCoverCache,
+        nudgeBridgeReconnect,
         getTelemetry,
         getSyncStatus,
         getDebugStats,
         onStatusChange,
-        toggleLoopback
+        toggleLoopback,
+        compileTrackTimeline
     };
 })();
 
@@ -1803,11 +3207,35 @@ Sago.Visualizer = (() => {
 Sago.Lyrics = (() => {
     let lines = [];
     let isSynced = false;
-    let enabled = false;
+    let status = "empty"; // "loading" | "ready" | "empty"
     let loadToken = 0;
+    let trackVersion = 0;
     let lastIndex = -1;
     let unsyncedElapsedMs = 0;
     let lastTickTime = 0;
+    let active = false;
+    let tickTimer = 0;
+    let loadedTrackUri = "";
+    const listeners = [];
+
+    function emitChange() {
+        const snap = getSnapshot();
+        listeners.forEach(fn => {
+            try { fn(snap); } catch (e) {}
+        });
+    }
+
+    function onChange(fn) {
+        if (typeof fn === "function") listeners.push(fn);
+    }
+
+    function normalizeText(str) {
+        return String(str || "")
+            .toLowerCase()
+            .replace(/\(.*?\)|\[.*?\]/g, "")
+            .replace(/[^a-z0-9\u00c0-\u024f\u0400-\u04ff\u011e\u011f\u0130\u0131\u015e\u015f]+/g, " ")
+            .trim();
+    }
 
     function normalize(raw) {
         const sources = [
@@ -1820,18 +3248,23 @@ Sago.Lyrics = (() => {
         ];
         const source = sources.find(Array.isArray);
         if (!source) return [];
+
+        let usesMsField = false;
         const parsed = source
-            .map(line => ({
-                text: String(line?.words ?? line?.text ?? line?.line ?? "").trim(),
-                time: Number(line?.startTimeMs ?? line?.startTime ?? line?.time ?? 0)
-            }))
-            .filter(line => line.text && Number.isFinite(line.time))
+            .map(line => {
+                if (line?.startTimeMs !== undefined) usesMsField = true;
+                return {
+                    text: String(line?.words ?? line?.text ?? line?.line ?? "").trim(),
+                    time: Number(line?.startTimeMs ?? line?.startTime ?? line?.time ?? 0)
+                };
+            })
+            .filter(line => line.text && line.text !== "♪" && Number.isFinite(line.time))
             .sort((a, b) => a.time - b.time);
 
         if (!parsed.length) return [];
 
         const maxTime = parsed[parsed.length - 1].time;
-        if (maxTime > 0 && maxTime < 600) {
+        if (!usesMsField && maxTime > 0 && maxTime < 600) {
             parsed.forEach(line => { line.time *= 1000; });
         }
         return parsed;
@@ -1840,7 +3273,7 @@ Sago.Lyrics = (() => {
     function parseLrc(lrcText) {
         if (typeof lrcText !== "string" || !lrcText.trim()) return [];
         const result = [];
-        const tagRegex = /\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]/g;
+        const tagRegex = /\[(\d{1,3}):(\d{2})(?:\.(\d{1,3}))?\]/g;
         for (const rawLine of lrcText.split(/\r?\n/)) {
             const times = [];
             let match;
@@ -1868,6 +3301,42 @@ Sago.Lyrics = (() => {
             .map(line => line.trim())
             .filter(Boolean)
             .map(text => ({ text, time: 0 }));
+    }
+
+    function pickBestLrcLibCandidate(list, title, artist, durationSec) {
+        if (!Array.isArray(list) || !list.length) return null;
+        const normTitle = normalizeText(title);
+        const normArtist = normalizeText(artist);
+
+        const scored = list
+            .filter(entry => entry && (entry.syncedLyrics || entry.plainLyrics))
+            .map(entry => {
+                const dur = Number(entry.duration) || 0;
+                const durDiff = durationSec > 0 && dur > 0 ? Math.abs(dur - durationSec) : 0;
+                const eTitle = normalizeText(entry.trackName || entry.name);
+                const eArtist = normalizeText(entry.artistName);
+                const titleExact = Boolean(normTitle && eTitle === normTitle);
+                const titleMatch = titleExact || Boolean(normTitle && (eTitle.includes(normTitle) || normTitle.includes(eTitle)));
+                const artistMatch = Boolean(normArtist && (eArtist.includes(normArtist) || normArtist.includes(eArtist)));
+                const durOk = durationSec <= 0 || dur <= 0 || durDiff <= 7;
+
+                let score = 0;
+                if (entry.syncedLyrics) score += 30;
+                if (titleExact) score += 28;
+                else if (titleMatch) score += 16;
+                if (artistMatch) score += 24;
+                if (durOk) score += Math.max(0, 20 - durDiff * 2.5);
+                else score -= 45;
+
+                return { entry, score, durOk, titleMatch, artistMatch };
+            })
+            .sort((a, b) => b.score - a.score);
+
+        const best = scored[0];
+        if (!best) return null;
+        if (!best.durOk && !best.artistMatch) return null;
+        if (best.score < 20) return null;
+        return best.entry;
     }
 
     async function probeCosmosColorLyrics(trackId) {
@@ -1913,18 +3382,22 @@ Sago.Lyrics = (() => {
     }
 
     function getTrackMeta() {
-        const item = Spicetify.Player.data?.item;
-        const meta = item?.metadata || {};
-        const title = item?.name || meta.title || "";
-        const artist = item?.artists?.[0]?.name || meta.artist_name || "";
-        const album = item?.album?.name || meta.album_title || "";
-        const durationMs = Spicetify.Player.getDuration?.() || Number(meta.duration) || 0;
-        return {
-            title: title.trim(),
-            artist: artist.trim(),
-            album: album.trim(),
-            durationSec: durationMs > 0 ? Math.round(durationMs / 1000) : 0
-        };
+        try {
+            const item = Spicetify.Player?.data?.item;
+            const meta = item?.metadata || {};
+            const title = item?.name || meta.title || "";
+            const artist = item?.artists?.[0]?.name || meta.artist_name || "";
+            const album = item?.album?.name || meta.album_title || "";
+            const durationMs = Spicetify.Player?.getDuration?.() || Number(meta.duration) || 0;
+            return {
+                title: title.trim(),
+                artist: artist.trim(),
+                album: album.trim(),
+                durationSec: durationMs > 0 ? Math.round(durationMs / 1000) : 0
+            };
+        } catch (e) {
+            return { title: "", artist: "", album: "", durationSec: 0 };
+        }
     }
 
     async function probeLrcLib() {
@@ -1946,9 +3419,7 @@ Sago.Lyrics = (() => {
                 response = await fetch(`https://lrclib.net/api/search?${searchParams.toString()}`);
                 if (response.ok) {
                     const list = await response.json();
-                    if (Array.isArray(list) && list.length) {
-                        data = list.find(entry => entry.syncedLyrics) || list.find(entry => entry.plainLyrics) || null;
-                    }
+                    data = pickBestLrcLibCandidate(list, title, artist, durationSec);
                 }
             }
 
@@ -1978,25 +3449,43 @@ Sago.Lyrics = (() => {
         return [];
     }
 
-    function clear() {
-        enabled = false;
+    function resetState(nextStatus) {
+        status = nextStatus;
         lines = [];
         isSynced = false;
         lastIndex = -1;
         unsyncedElapsedMs = 0;
+        trackVersion++;
+        emitChange();
+    }
+
+    function getCurrentUri() {
+        try {
+            const item = Spicetify.Player?.data?.item;
+            return item?.uri || item?.metadata?.uri || "";
+        } catch (e) {
+            return "";
+        }
     }
 
     function tick() {
         const now = performance.now();
-        const dt = lastTickTime ? now - lastTickTime : 0;
+        const dt = lastTickTime ? Math.min(1000, Math.max(0, now - lastTickTime)) : 0;
         lastTickTime = now;
 
-        if (!enabled || !lines.length) return;
-        const playing = typeof Spicetify.Player.isPlaying === "function" ? Spicetify.Player.isPlaying() : true;
-        if (!playing && lastIndex !== -1) return;
+        if (!active || status !== "ready" || !lines.length) return;
+        let playing = true;
+        let posMs = 0;
+        let durMs = 0;
+        try {
+            playing = typeof Spicetify.Player?.isPlaying === "function" ? Boolean(Spicetify.Player.isPlaying()) : true;
+            posMs = Spicetify.Player?.getProgress?.() || 0;
+            durMs = Spicetify.Player?.getDuration?.() || 0;
+        } catch (e) {}
 
+        let nextIdx = lastIndex;
         if (isSynced) {
-            const positionMs = Spicetify.Player.getProgress?.() || 0;
+            const positionMs = posMs + 90; // slight 90ms visual lead for crisp vocal lock
             let lo = 0;
             let hi = lines.length - 1;
             let idx = 0;
@@ -2009,15 +3498,54 @@ Sago.Lyrics = (() => {
                     hi = mid - 1;
                 }
             }
-            lastIndex = idx;
+            nextIdx = idx;
+        } else if (durMs > 1000 && posMs >= 0) {
+            const ratio = Math.min(0.9999, Math.max(0, posMs / durMs));
+            nextIdx = Math.floor(ratio * lines.length);
         } else {
             if (playing) unsyncedElapsedMs += dt;
-            lastIndex = Math.floor(unsyncedElapsedMs / 6500) % lines.length;
+            nextIdx = Math.floor(unsyncedElapsedMs / 6500) % lines.length;
+        }
+
+        if (nextIdx !== lastIndex) {
+            lastIndex = nextIdx;
+            emitChange();
         }
     }
 
+    function seekToLine(index) {
+        if (status !== "ready" || !isSynced) return false;
+        const line = lines[index];
+        if (!line || !Number.isFinite(line.time)) return false;
+        try {
+            const targetMs = Math.max(0, line.time);
+            const durMs = Spicetify.Player.getDuration?.() || 0;
+            if (durMs > 0) {
+                const pct = Math.min(0.999, Math.max(0, targetMs / durMs));
+                Spicetify.Player.seek?.(pct);
+            } else {
+                Spicetify.Player.seek?.(Math.max(2, Math.round(targetMs)));
+            }
+            lastIndex = index;
+            emitChange();
+            return true;
+        } catch (e) {
+            return false;
+        }
+    }
+
+    function getSnapshot() {
+        return {
+            version: trackVersion,
+            status,
+            isSynced,
+            lines,
+            activeIndex: lastIndex
+        };
+    }
+
     function getActiveState() {
-        if (!enabled || lastIndex < 0 || !lines[lastIndex]) {
+        if (status !== "ready" || lastIndex < 0 || !lines[lastIndex]) {
             return { current: "", next: "" };
         }
         return {
@@ -2026,38 +3554,96 @@ Sago.Lyrics = (() => {
         };
     }
 
-    async function load() {
-        const current = ++loadToken;
-        clear();
-        const item = Spicetify.Player.data?.item;
-        const uri = item?.uri || item?.metadata?.uri;
+    async function load(force = false) {
+        if (!active && !force) return;
+        const uri = getCurrentUri();
         const trackId = typeof uri === "string" ? uri.split(":").pop() : "";
-        if (!trackId) return;
+        if (!trackId) {
+            loadedTrackUri = "";
+            resetState("empty");
+            return;
+        }
+        if (!force && uri === loadedTrackUri && status === "ready") {
+            tick();
+            return;
+        }
+
+        const current = ++loadToken;
+        loadedTrackUri = uri;
+        resetState("loading");
         try {
             const found = await resolve(uri, trackId);
             if (current !== loadToken) return;
-            if (!found.length) return;
+            if (!found.length) {
+                resetState("empty");
+                return;
+            }
             lines = found;
             isSynced = lines.some(line => line.time > 0);
             lastIndex = -1;
             unsyncedElapsedMs = 0;
             lastTickTime = performance.now();
-            enabled = true;
+            status = "ready";
+            trackVersion++;
             tick();
-        } catch (error) {}
-    }
-
-    async function init() {
-        setInterval(tick, 180);
-        Spicetify.Player.addEventListener("songchange", load);
-        Spicetify.Player.addEventListener("onplaypause", tick);
-        for (let tries = 0; tries < 25 && !Spicetify.Player.data?.item; tries++) {
-            await new Promise(resolve => setTimeout(resolve, 200));
+            if (lastIndex === -1 && lines.length) {
+                lastIndex = 0;
+                emitChange();
+            }
+        } catch (error) {
+            if (current === loadToken) resetState("empty");
         }
-        load();
     }
 
-    return { init, load, getActiveState };
+    function setActive(nextActive) {
+        const next = Boolean(nextActive);
+        if (active === next) {
+            if (active && loadedTrackUri !== getCurrentUri()) load(false);
+            return;
+        }
+        active = next;
+        if (active) {
+            lastTickTime = performance.now();
+            clearInterval(tickTimer);
+            tickTimer = setInterval(tick, 120);
+            if (loadedTrackUri !== getCurrentUri() || status === "empty") {
+                load(false);
+            } else {
+                tick();
+            }
+        } else {
+            clearInterval(tickTimer);
+            tickTimer = 0;
+        }
+    }
+
+    function init() {
+        Spicetify.Player.addEventListener("songchange", () => {
+            loadedTrackUri = "";
+            if (active) {
+                load(true);
+            } else {
+                loadToken++;
+                resetState("empty");
+            }
+        });
+        Spicetify.Player.addEventListener("onplaypause", () => {
+            if (active) tick();
+        });
+    }
+
+    return {
+        init,
+        load,
+        setActive,
+        getActiveState,
+        getSnapshot,
+        seekToLine,
+        onChange,
+        parseLrc,
+        normalize,
+        pickBestLrcLibCandidate
+    };
 })();
 
 
@@ -2065,8 +3651,7 @@ Sago.Lyrics = (() => {
 Sago.Intro = (() => {
     const KINETIC_LINE_COUNT = 6;
     const SCRAMBLE_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-    const HOLD_MS = 3500;
-    const LEAVE_MS = 900;
+    const LEAVE_MS = 850;
 
     const MICRO_SLOTS = [
         { top: "6%", left: "6%" },
@@ -2088,6 +3673,7 @@ Sago.Intro = (() => {
     let microEl = null;
     let microItems = [];
     let coverEl = null;
+    let kickerEl = null;
     let titleEl = null;
     let artistEl = null;
     let metaEl = null;
@@ -2114,6 +3700,10 @@ Sago.Intro = (() => {
         const id = setTimeout(fn, ms);
         timers.push(id);
         return id;
+    }
+
+    function escapeCssUrl(url) {
+        return String(url || "").replace(/["\\\r\n]/g, "");
     }
 
     function formatMs(ms) {
@@ -2152,7 +3742,7 @@ Sago.Intro = (() => {
             return;
         }
         scrambleRaf = requestAnimationFrame(tickScrambles);
-        if (now - lastScrambleFrame < 50) return;
+        if (now - lastScrambleFrame < 55) return;
         lastScrambleFrame = now;
 
         let activeCount = 0;
@@ -2190,6 +3780,7 @@ Sago.Intro = (() => {
     }
 
     function queueScrambles(labels, token) {
+        const isPotato = Sago.Settings.get("perfMode") === "potato";
         const baseNow = performance.now();
         scrambleTasks = [];
         microItems.forEach((el, idx) => {
@@ -2197,13 +3788,15 @@ Sago.Intro = (() => {
             const delayMs = 120 + idx * 65;
             el.classList.remove("sweep-in", "sweep-out");
             el.textContent = text;
-            scrambleTasks.push({
-                el,
-                text,
-                start: baseNow + delayMs,
-                duration: 600,
-                done: false
-            });
+            if (!isPotato) {
+                scrambleTasks.push({
+                    el,
+                    text,
+                    start: baseNow + delayMs,
+                    duration: 600,
+                    done: false
+                });
+            }
             schedule(() => {
                 if (token !== playToken) return;
                 el.classList.add("sweep-in");
@@ -2215,22 +3808,28 @@ Sago.Intro = (() => {
                 }, 650);
             }, delayMs);
         });
-        lastScrambleFrame = 0;
-        scrambleRaf = requestAnimationFrame(tickScrambles);
+        if (!isPotato) {
+            lastScrambleFrame = 0;
+            scrambleRaf = requestAnimationFrame(tickScrambles);
+        }
     }
 
     function getTrackInfo() {
-        const item = Spicetify.Player.data?.item;
-        if (!item) return null;
-        const meta = item.metadata || {};
-        const uri = item.uri || meta.uri || "";
-        const title = item.name || meta.title || "";
-        const artist = item.artists?.map(a => a.name).join(", ") || meta.artist_name || "";
-        const album = item.album?.name || meta.album_title || "";
-        const duration = formatMs(Spicetify.Player.getDuration?.() || Number(meta.duration) || 0);
-        const cover = Sago.Engine.getCoverUrl();
-        if (!title) return null;
-        return { uri, title, artist, album, duration, cover };
+        try {
+            const item = Spicetify.Player?.data?.item;
+            if (!item) return null;
+            const meta = item.metadata || {};
+            const uri = item.uri || meta.uri || "";
+            const title = item.name || meta.title || "";
+            const artist = item.artists?.map(a => a.name).join(", ") || meta.artist_name || "";
+            const album = item.album?.name || meta.album_title || "";
+            const duration = formatMs(Spicetify.Player?.getDuration?.() || Number(meta.duration) || 0);
+            const cover = Sago.Engine.getCoverUrl();
+            if (!title) return null;
+            return { uri, title, artist, album, duration, cover };
+        } catch (e) {
+            return null;
+        }
     }
 
     function preloadImage(src) {
@@ -2286,6 +3885,11 @@ Sago.Intro = (() => {
         if (!force && info.uri && info.uri === lastTrackUri) return;
         if (info.uri) lastTrackUri = info.uri;
 
+        const durSec = Number(Sago.Settings.get("introDuration")) || 4.4;
+        const totalMs = Math.max(2400, Math.min(7500, Math.round(durSec * 1000)));
+        const holdMs = Math.max(1550, totalMs - LEAVE_MS);
+        const animDurSec = Math.max(2.1, (totalMs - 150) / 1000);
+
         const token = ++playToken;
         clearTimers();
 
@@ -2294,9 +3898,10 @@ Sago.Intro = (() => {
 
         isPlayingIntro = true;
         overlay.classList.remove("active", "play", "leaving");
+        overlay.style.setProperty("--sago-intro-dur", `${animDurSec.toFixed(2)}s`);
 
         if (info.cover) {
-            bgEl.style.backgroundImage = `url("${info.cover}")`;
+            bgEl.style.backgroundImage = `url("${escapeCssUrl(info.cover)}")`;
             coverEl.src = info.cover;
             coverEl.style.visibility = "visible";
         } else {
@@ -2304,29 +3909,32 @@ Sago.Intro = (() => {
             coverEl.style.visibility = "hidden";
         }
 
-        const kineticWord = trimText(info.title, 18).toLocaleUpperCase("tr-TR");
-        const artistWord = trimText(info.artist || info.title, 18).toLocaleUpperCase("tr-TR");
+        const t = Sago.Settings.t;
+        const locale = Sago.Settings.get("language") === "tr" ? "tr-TR" : "en-US";
+        const kineticWord = trimText(info.title, 18).toLocaleUpperCase(locale);
+        const artistWord = trimText(info.artist || info.title, 18).toLocaleUpperCase(locale);
         kineticLines.forEach((line, idx) => {
             const word = idx % 2 === 0 ? kineticWord : artistWord;
             line.textContent = `${word}  ${word}  ${word}`;
             line.style.setProperty("--line-delay", `${(idx * 0.055).toFixed(3)}s`);
         });
 
+        if (kickerEl) kickerEl.textContent = t("introKicker");
         buildSlicedRow(titleEl, info.title, 0.12, 0.024);
         buildSlicedRow(artistEl, info.artist || "—", 0.28, 0.020);
         metaEl.textContent = [trimText(info.album, 36), info.duration].filter(Boolean).join("  ·  ");
 
         const microLabels = [
-            "SAGO // SESSION",
-            info.duration ? `DUR ${info.duration}` : "LIVE STREAM",
-            "LISTEN DEEPLY",
-            trimText(info.artist, 22) || "PRESENCE",
-            "EMBRACE SILENCE",
-            "NIGHT FOG",
-            trimText(info.album, 24) || "MELANCHOLY",
-            "NOW PLAYING",
-            "FOCUS",
-            "STILLNESS"
+            t("introMicro1"),
+            info.duration ? `${t("introDurPrefix")} ${info.duration}` : t("introLiveStream"),
+            t("introMicro3"),
+            trimText(info.artist, 22) || t("introMicro4Fallback"),
+            t("introMicro5"),
+            t("introMicro6"),
+            trimText(info.album, 24) || t("introMicro7Fallback"),
+            t("introMicro8"),
+            t("introMicro9"),
+            t("introMicro10")
         ];
 
         queueScrambles(microLabels, token);
@@ -2347,13 +3955,13 @@ Sago.Intro = (() => {
             if (token !== playToken) return;
             overlay.classList.add("leaving");
             setSurfaceState(false);
-        }, HOLD_MS);
+        }, holdMs);
 
         schedule(() => {
             if (token !== playToken) return;
             isPlayingIntro = false;
             overlay.classList.remove("active", "play", "leaving");
-        }, HOLD_MS + LEAVE_MS);
+        }, holdMs + LEAVE_MS);
     }
 
     function onSongChange() {
@@ -2398,7 +4006,7 @@ Sago.Intro = (() => {
         stage.innerHTML = `
             <div id="sago-intro-cover-wrap"><img id="sago-intro-cover" src="" alt=""></div>
             <div id="sago-intro-text">
-                <div id="sago-intro-kicker">NOW PLAYING</div>
+                <div id="sago-intro-kicker"></div>
                 <div id="sago-intro-title" class="sago-sliced-row"></div>
                 <div id="sago-intro-artist" class="sago-sliced-row"></div>
                 <div id="sago-intro-rule"></div>
@@ -2415,6 +4023,7 @@ Sago.Intro = (() => {
         document.body.appendChild(overlay);
 
         coverEl = overlay.querySelector("#sago-intro-cover");
+        kickerEl = overlay.querySelector("#sago-intro-kicker");
         titleEl = overlay.querySelector("#sago-intro-title");
         artistEl = overlay.querySelector("#sago-intro-artist");
         metaEl = overlay.querySelector("#sago-intro-meta");
@@ -2422,7 +4031,7 @@ Sago.Intro = (() => {
 
     function init() {
         buildDom();
-        const initialUri = Spicetify.Player.data?.item?.uri || Spicetify.Player.data?.item?.metadata?.uri || "";
+        const initialUri = Spicetify.Player?.data?.item?.uri || Spicetify.Player?.data?.item?.metadata?.uri || "";
         lastTrackUri = initialUri;
         Spicetify.Player.addEventListener("songchange", onSongChange);
         Sago.Settings.onChange((name, val) => {
@@ -2437,35 +4046,104 @@ Sago.Intro = (() => {
 // === fullscreen.js ===
 Sago.Fullscreen = (() => {
     const BAR_COUNT = 36;
+    const TOP_RAD = [2, 2, 0, 0];
+    const BOT_RAD = [0, 0, 2, 2];
     const smoothBars = new Float32Array(BAR_COUNT).fill(0.04);
     const peakCaps = new Float32Array(BAR_COUNT).fill(0.05);
 
-    let overlay, fsBg, fsCover, fsTitle, fsArtist, fsLyric, fsLyricNext, canvas, ctx, progress, timeCur, timeTot, playIcon;
-    let btnBassToggle, btnIntroToggle, syncBadge, syncText, btnLoopback;
+    let overlay, fsBg, fsCover, fsTitle, fsArtist, fsAlbum, canvas, ctx, progress, timeCur, timeTot, playIcon;
+    let lyricsViewport, lyricsTrack, lyricsEmptyEl;
+    let btnLike, btnShuffle, btnRepeat, repeatBadge, btnMute, volIcon, volSlider, volValEl;
+    let btnBassToggle, btnRainToggle, btnIntroToggle, syncBadge, syncText, btnLoopback;
+    let fsClockEl, fsShortcutsPill, fsToastEl;
+    let lblBass, lblRain, lblIntro, btnClose, btnSettings, btnPrev, btnPlay, btnNext;
+
+    let fsRafId = 0;
+    let lastFsFrameTime = 0;
     let hideTimer = null;
+    let toastTimer = null;
+    let clockTimer = null;
+    let statePollTimer = null;
+    let coverClickTimer = null;
     let isSeeking = false;
-    let lastLyricKey = "";
+    let isAdjustingVol = false;
+
     let lastTimeCur = "";
     let lastTimeTot = "";
     let lastPctStr = "";
+    let lastLikedState = null;
+    let lastShuffleState = null;
+    let lastRepeatState = null;
+    let lastVolPct = -1;
+    let lastVolTier = "";
+    let lastCoverTransform = "";
     let canvasW = 500;
-    let canvasH = 76;
-    let tiltX = 0;
-    let tiltY = 0;
+    let canvasH = 70;
+    let viewportH = 168;
+
+    // Smooth inertia-damped 3D cover tilt
+    let targetTiltX = 0;
+    let targetTiltY = 0;
+    let curTiltX = 0;
+    let curTiltY = 0;
+
+    // Lyrics DOM cache (rebuilt ONLY once per song, centered ONLY on discrete line changes!)
+    let renderedLyricVersion = -1;
+    let renderedActiveIdx = -2;
+    let lyricNodes = [];
+    let manualScrollOffset = 0;
+    let manualScrollUntil = 0;
+    let currentCenterOffset = 0;
+    let lastNonZeroVolume = 0.7;
 
     const formatMs = ms => {
-        const sec = Math.max(0, Math.floor(ms / 1000));
+        const sec = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
         return `${Math.floor(sec / 60)}:${sec % 60 < 10 ? "0" : ""}${sec % 60}`;
     };
 
+    function clamp(v, lo, hi) {
+        return v < lo ? lo : v > hi ? hi : v;
+    }
+
+    function escapeCssUrl(url) {
+        return String(url || "").replace(/["\\\r\n]/g, "");
+    }
+
+    function showHudToast(text) {
+        if (!fsToastEl) return;
+        fsToastEl.textContent = text;
+        fsToastEl.classList.add("visible");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+            fsToastEl?.classList.remove("visible");
+        }, 1350);
+    }
+
+    function updateClock() {
+        if (!fsClockEl) return;
+        const show = Sago.Settings.get("fsClock");
+        fsClockEl.classList.toggle("hidden", !show);
+        if (!show) return;
+        const d = new Date();
+        const hh = String(d.getHours()).padStart(2, "0");
+        const mm = String(d.getMinutes()).padStart(2, "0");
+        fsClockEl.textContent = `${hh}:${mm}`;
+    }
+
     function resizeCanvas() {
-        if (!canvas) return;
-        const dpr = Math.min(window.devicePixelRatio || 1, 1.25);
+        if (!canvas || !ctx) return;
+        const perf = Sago.Settings.get("perfMode");
+        const maxDpr = perf === "potato" ? 0.9 : (perf === "cinematic" ? 1.15 : 1.0);
+        const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
         canvasW = canvas.offsetWidth || 500;
-        canvasH = canvas.offsetHeight || 76;
-        canvas.width = Math.floor(canvasW * dpr);
-        canvas.height = Math.floor(canvasH * dpr);
+        canvasH = canvas.offsetHeight || 70;
+        canvas.width = Math.max(1, Math.floor(canvasW * dpr));
+        canvas.height = Math.max(1, Math.floor(canvasH * dpr));
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        if (lyricsViewport) {
+            viewportH = lyricsViewport.clientHeight || 168;
+            centerActiveLyric(true);
+        }
     }
 
     function resetUiTimer() {
@@ -2473,96 +4151,343 @@ Sago.Fullscreen = (() => {
         overlay.classList.remove("fs-hide-ui");
         clearTimeout(hideTimer);
         hideTimer = setTimeout(() => {
-            if (Spicetify.Player.isPlaying?.() && !overlay.classList.contains("hidden")) {
+            let playing = false;
+            try { playing = Boolean(Spicetify.Player?.isPlaying?.()); } catch (e) {}
+            if (playing && !overlay.classList.contains("hidden") && !Sago.Settings.isModalOpen() && !Sago.Settings.isSyncModalOpen()) {
                 overlay.classList.add("fs-hide-ui");
             }
-        }, 3500);
+        }, 3600);
     }
 
     function syncToggles() {
         if (btnBassToggle) btnBassToggle.setAttribute("aria-checked", String(Sago.Settings.get("bassTheme")));
+        if (btnRainToggle) btnRainToggle.setAttribute("aria-checked", String(Sago.Settings.get("nightRain")));
         if (btnIntroToggle) btnIntroToggle.setAttribute("aria-checked", String(Sago.Settings.get("trackIntro")));
+        updateClock();
+    }
+
+    function syncLocalizedLabels() {
+        const t = Sago.Settings.t;
+        if (btnClose) btnClose.title = t("fsClose");
+        if (btnSettings) btnSettings.title = t("fsSettings");
+        if (btnPrev) btnPrev.title = t("fsPrev");
+        if (btnPlay) btnPlay.title = t("fsPlayPause");
+        if (btnNext) btnNext.title = t("fsNext");
+        if (btnShuffle) btnShuffle.title = t("fsShuffle");
+        if (btnRepeat) btnRepeat.title = t("fsRepeat");
+        if (btnLike) btnLike.title = t("fsLike");
+        if (btnMute) btnMute.title = t("fsMute");
+        if (fsShortcutsPill) fsShortcutsPill.title = t("fsShortcutsTitle");
+        if (lblBass) lblBass.textContent = t("fsBassShort");
+        if (lblRain) lblRain.textContent = t("fsRainShort");
+        if (lblIntro) lblIntro.textContent = t("fsIntroShort");
+        syncStatusUi();
+        if (lyricsEmptyEl && lyricNodes.length === 0) {
+            const snap = Sago.Lyrics?.getSnapshot?.();
+            lyricsEmptyEl.textContent = snap?.status === "loading" ? t("lyricsLoading") : t("noLyrics");
+        }
     }
 
     function syncStatusUi(status) {
         if (!syncBadge || !syncText) return;
-        const info = status || Sago.Visualizer?.getSyncStatus?.() || { synced: false, mode: "standby", label: "SYNC SETUP" };
+        const info = status || Sago.Visualizer?.getSyncStatus?.() || { synced: false, mode: "standby", label: Sago.Settings.t("syncStandby") };
         syncBadge.classList.toggle("synced", Boolean(info.synced));
         syncText.textContent = info.label;
         if (btnLoopback) {
             btnLoopback.classList.toggle("active", info.mode === "loopback");
-            btnLoopback.textContent = info.mode === "loopback" ? "Stop" : "Loopback";
+            btnLoopback.textContent = info.mode === "loopback" ? Sago.Settings.t("loopbackStop") : Sago.Settings.t("loopbackStart");
         }
     }
 
-    function openSyncSetupModal() {
-        if (!Spicetify.PopupModal?.display) return;
-        const cmd = "irm https://raw.githubusercontent.com/q1w1z1/Sago-Thema/main/install-audio-sync.ps1 | iex";
-        const wrap = document.createElement("div");
-        wrap.className = "sago-sync-modal";
-        wrap.innerHTML = `
-            <p class="sago-sync-modal-desc">
-                Spotify deprecated its audio-analysis API on newer clients. For <strong>0ms real-time audio-synced explosions</strong> isolated exclusively to <code>Spotify.exe</code> (0.1% CPU, silent background, 100% local on <code>127.0.0.1</code>):
-            </p>
-            <div class="sago-sync-modal-step">1. Windows 10/11 (Recommended — 1-line silent installer)</div>
-            <pre class="sago-sync-modal-code">${cmd}</pre>
-            <div class="sago-sync-modal-actions">
-                <button type="button" id="sago-copy-sync-cmd" class="sago-sync-modal-btn primary">Copy PowerShell Command</button>
-                <button type="button" id="sago-modal-loopback" class="sago-sync-modal-btn">Use Browser Loopback (Linux / Stereo Mix)</button>
-            </div>
-            <p class="sago-sync-modal-note">
-                Runs completely windowless in the background and sleeps at 0% CPU when Spotify is closed. Linux/PipeWire users can use the <strong>Loopback</strong> button directly with no extra setup.
-            </p>
-        `;
-
-        wrap.querySelector("#sago-copy-sync-cmd").onclick = async () => {
-            try {
-                await navigator.clipboard.writeText(cmd);
-                Spicetify.showNotification?.("PowerShell command copied! Paste it into PowerShell.");
-            } catch (e) {
-                Spicetify.showNotification?.("Copy manually from the box above.");
+    // =========================================================================
+    // MEDIA EXTRA STATES: HEART, SHUFFLE, REPEAT, VOLUME (Zero-Churn SVG Cache)
+    // =========================================================================
+    function isTrackLiked() {
+        try {
+            if (typeof Spicetify.Player.getHeart === "function") {
+                return Boolean(Spicetify.Player.getHeart());
             }
-        };
-        wrap.querySelector("#sago-modal-loopback").onclick = async () => {
-            Spicetify.PopupModal?.hide?.();
-            await Sago.Visualizer?.toggleLoopback?.();
-            syncStatusUi();
-        };
+            const meta = Spicetify.Player.data?.item?.metadata;
+            return meta?.["collection.in_collection"] === "true";
+        } catch (e) {
+            return false;
+        }
+    }
 
-        Spicetify.PopupModal.display({
-            title: "Sago UI — Live Audio Sync Setup",
-            content: wrap,
-            isLarge: true
+    function syncMediaButtons() {
+        if (!overlay || overlay.classList.contains("hidden")) return;
+        try {
+            const liked = isTrackLiked();
+            if (btnLike && liked !== lastLikedState) {
+                lastLikedState = liked;
+                btnLike.classList.toggle("active", liked);
+                btnLike.innerHTML = liked
+                    ? `<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>`
+                    : `<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M16.5 3c-1.74 0-3.41.81-4.5 2.09C10.91 3.81 9.24 3 7.5 3 4.42 3 2 5.42 2 8.5c0 3.78 3.4 6.86 8.55 11.54L12 21.35l1.45-1.32C18.6 15.36 22 12.28 22 8.5 22 5.42 19.58 3 16.5 3zm-4.4 15.55l-.1.1-.1-.1C7.14 14.24 4 11.39 4 8.5 4 6.5 5.5 5 7.5 5c1.54 0 3.04.99 3.57 2.36h1.87C13.46 5.99 14.96 5 16.5 5c2 0 3.5 1.5 3.5 3.5 0 2.89-3.14 5.74-7.9 10.05z"/></svg>`;
+            }
+
+            const shuf = Boolean(Spicetify.Player.getShuffle?.() ?? Spicetify.Player.data?.shuffle);
+            if (btnShuffle && shuf !== lastShuffleState) {
+                lastShuffleState = shuf;
+                btnShuffle.classList.toggle("active", shuf);
+            }
+
+            const rep = Number(Spicetify.Player.getRepeat?.() ?? Spicetify.Player.data?.repeat ?? 0);
+            if (rep !== lastRepeatState) {
+                lastRepeatState = rep;
+                if (btnRepeat) btnRepeat.classList.toggle("active", rep > 0);
+                if (repeatBadge) repeatBadge.classList.toggle("visible", rep === 2);
+            }
+
+            if (!isAdjustingVol && volSlider && volValEl && volIcon) {
+                const rawVol = typeof Spicetify.Player.getVolume === "function" ? Spicetify.Player.getVolume() : 1;
+                const muted = Boolean(Spicetify.Player.getMute?.()) || rawVol <= 0.001;
+                const pct = muted ? 0 : clamp(Math.round(rawVol * 100), 0, 100);
+                if (rawVol > 0.02) lastNonZeroVolume = rawVol;
+                if (pct !== lastVolPct) {
+                    lastVolPct = pct;
+                    volSlider.value = pct;
+                    volSlider.style.setProperty("--vol", `${pct}%`);
+                    volValEl.textContent = `${pct}%`;
+                }
+
+                const tier = (muted || pct === 0) ? "mute" : (pct < 50 ? "low" : "high");
+                if (tier !== lastVolTier) {
+                    lastVolTier = tier;
+                    if (tier === "mute") {
+                        volIcon.innerHTML = `<path d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"/>`;
+                    } else if (tier === "low") {
+                        volIcon.innerHTML = `<path d="M7 9v6h4l5 5V4l-5 5H7zm11.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02z"/>`;
+                    } else {
+                        volIcon.innerHTML = `<path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/>`;
+                    }
+                }
+            }
+        } catch (e) {}
+    }
+
+    function toggleHeartAction() {
+        try {
+            if (typeof Spicetify.Player.toggleHeart === "function") {
+                Spicetify.Player.toggleHeart();
+                setTimeout(syncMediaButtons, 120);
+                showHudToast("♥");
+            }
+        } catch (e) {}
+    }
+
+    function toggleShuffleAction() {
+        try {
+            if (typeof Spicetify.Player.toggleShuffle === "function") {
+                Spicetify.Player.toggleShuffle();
+            } else if (typeof Spicetify.Player.setShuffle === "function") {
+                Spicetify.Player.setShuffle(!Spicetify.Player.getShuffle?.());
+            }
+            setTimeout(() => {
+                syncMediaButtons();
+                const on = Boolean(Spicetify.Player.getShuffle?.());
+                const t = Sago.Settings.t;
+                showHudToast(`${t("hudShuffle")}: ${on ? t("hudOn") : t("hudOff")}`);
+            }, 90);
+        } catch (e) {}
+    }
+
+    function cycleRepeatAction() {
+        try {
+            if (typeof Spicetify.Player.toggleRepeat === "function") {
+                Spicetify.Player.toggleRepeat();
+            } else if (typeof Spicetify.Player.setRepeat === "function") {
+                const cur = Number(Spicetify.Player.getRepeat?.() || 0);
+                Spicetify.Player.setRepeat((cur + 1) % 3);
+            }
+            setTimeout(() => {
+                syncMediaButtons();
+                const rep = Number(Spicetify.Player.getRepeat?.() || 0);
+                const t = Sago.Settings.t;
+                showHudToast(rep === 2 ? t("hudRepeatOne") : (rep === 1 ? t("hudRepeatAll") : t("hudRepeatOff")));
+            }, 90);
+        } catch (e) {}
+    }
+
+    function setVolumeSafe(nextVol, announce = false) {
+        try {
+            const v = clamp(nextVol, 0, 1);
+            if (v > 0.02) lastNonZeroVolume = v;
+            if (v > 0 && Spicetify.Player.getMute?.()) {
+                Spicetify.Player.setMute?.(false);
+            }
+            Spicetify.Player.setVolume?.(v);
+            syncMediaButtons();
+            if (announce) showHudToast(`${Sago.Settings.t("hudVol")} ${Math.round(v * 100)}%`);
+        } catch (e) {}
+    }
+
+    function toggleMuteAction() {
+        try {
+            if (typeof Spicetify.Player.toggleMute === "function") {
+                Spicetify.Player.toggleMute();
+            } else {
+                const cur = Spicetify.Player.getVolume?.() ?? 1;
+                if (cur > 0.01) {
+                    lastNonZeroVolume = cur;
+                    Spicetify.Player.setVolume?.(0);
+                } else {
+                    Spicetify.Player.setVolume?.(lastNonZeroVolume || 0.7);
+                }
+            }
+            setTimeout(() => {
+                syncMediaButtons();
+                const muted = Boolean(Spicetify.Player.getMute?.()) || (Spicetify.Player.getVolume?.() ?? 1) <= 0.005;
+                const t = Sago.Settings.t;
+                showHudToast(muted ? t("hudMuted") : `${t("hudVol")} ${Math.round((Spicetify.Player.getVolume?.() || 0) * 100)}%`);
+            }, 60);
+        } catch (e) {}
+    }
+
+    function seekRelativeMs(deltaMs) {
+        try {
+            const dur = Spicetify.Player.getDuration?.() || 0;
+            if (dur <= 0) return;
+            const cur = Spicetify.Player.getProgress?.() || 0;
+            const target = clamp(cur + deltaMs, 0, dur - 250);
+            Spicetify.Player.seek?.(clamp(target / dur, 0, 0.999));
+            showHudToast(`${deltaMs > 0 ? "+" : ""}${Math.round(deltaMs / 1000)}s  (${formatMs(target)})`);
+        } catch (e) {}
+    }
+
+    // =========================================================================
+    // 5-LINE SMOOTH-SCROLLING & CLICK-TO-SEEK LYRICS VIEWPORT
+    // =========================================================================
+    function buildLyricsDom(snap) {
+        if (!lyricsTrack || !lyricsEmptyEl) return;
+        renderedLyricVersion = snap.version;
+        renderedActiveIdx = -2;
+        lyricNodes = [];
+        lyricsTrack.innerHTML = "";
+        manualScrollOffset = 0;
+        manualScrollUntil = 0;
+
+        if (snap.status !== "ready" || !snap.lines.length) {
+            lyricsEmptyEl.classList.remove("hidden");
+            lyricsEmptyEl.textContent = snap.status === "loading" ? Sago.Settings.t("lyricsLoading") : Sago.Settings.t("noLyrics");
+            lyricsTrack.style.transform = "translate3d(0, 0, 0)";
+            return;
+        }
+
+        lyricsEmptyEl.classList.add("hidden");
+        const frag = document.createDocumentFragment();
+        const synced = snap.isSynced;
+        const seekHint = Sago.Settings.t("clickToSeek");
+
+        snap.lines.forEach((line, idx) => {
+            const row = document.createElement("div");
+            row.className = `sago-lyric-row${synced ? " is-synced" : ""}`;
+            row.dataset.idx = String(idx);
+            if (synced) {
+                row.title = `${formatMs(line.time)} — ${seekHint}`;
+                const badge = document.createElement("span");
+                badge.className = "sago-lyric-time";
+                badge.textContent = formatMs(line.time);
+                row.appendChild(badge);
+            }
+            const txt = document.createElement("span");
+            txt.className = "sago-lyric-text";
+            txt.textContent = line.text;
+            row.appendChild(txt);
+            frag.appendChild(row);
+            lyricNodes.push(row);
         });
+
+        lyricsTrack.appendChild(frag);
+        updateActiveLyricClasses(snap.activeIndex, true);
+    }
+
+    function centerActiveLyric(immediate = false) {
+        if (!lyricsTrack || !lyricNodes.length) return;
+        const idx = clamp(renderedActiveIdx, 0, lyricNodes.length - 1);
+        const node = lyricNodes[idx];
+        if (!node) return;
+
+        const vh = viewportH || (lyricsViewport ? lyricsViewport.clientHeight : 168) || 168;
+        const nodeCenter = node.offsetTop + node.offsetHeight * 0.5;
+        currentCenterOffset = vh * 0.44 - nodeCenter;
+
+        const isManual = performance.now() < manualScrollUntil;
+        const finalY = isManual ? (currentCenterOffset + manualScrollOffset) : currentCenterOffset;
+
+        if (immediate) {
+            lyricsTrack.style.transition = "none";
+            lyricsTrack.style.transform = `translate3d(0, ${Math.round(finalY)}px, 0)`;
+            requestAnimationFrame(() => {
+                if (lyricsTrack) lyricsTrack.style.transition = "";
+            });
+        } else {
+            lyricsTrack.style.transform = `translate3d(0, ${Math.round(finalY)}px, 0)`;
+        }
+    }
+
+    function updateActiveLyricClasses(activeIdx, immediate = false) {
+        if (activeIdx === renderedActiveIdx && !immediate) return;
+        renderedActiveIdx = activeIdx;
+
+        for (let i = 0; i < lyricNodes.length; i++) {
+            const d = i - activeIdx;
+            const el = lyricNodes[i];
+            el.classList.toggle("is-active", d === 0);
+            el.classList.toggle("is-near", d === -1 || d === 1);
+            el.classList.toggle("is-mid", d === -2 || d === 2);
+            el.classList.toggle("is-past", d < 0);
+        }
+
+        if (!overlay?.classList.contains("hidden")) {
+            centerActiveLyric(immediate);
+        }
+    }
+
+    function onLyricsUpdated(snap) {
+        if (!lyricsTrack) return;
+        if (snap.version !== renderedLyricVersion) {
+            buildLyricsDom(snap);
+        } else {
+            updateActiveLyricClasses(snap.activeIndex, false);
+        }
     }
 
     function syncPlayIcon() {
         if (!playIcon) return;
-        const playing = Spicetify.Player.isPlaying?.();
+        let playing = false;
+        try { playing = Boolean(Spicetify.Player?.isPlaying?.()); } catch (e) {}
         playIcon.innerHTML = playing
             ? `<path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/>`
             : `<path d="M8 5v14l11-7z"/>`;
         if (playing) {
             resetUiTimer();
-        } else {
+        } else if (overlay) {
             overlay.classList.remove("fs-hide-ui");
             clearTimeout(hideTimer);
         }
     }
 
     function syncTrack() {
-        const item = Spicetify.Player.data?.item;
+        const item = Spicetify.Player?.data?.item;
         if (!item) return;
-        fsTitle.textContent = item.name || item.metadata?.title || "Unknown track";
-        fsArtist.textContent = item.artists?.map(a => a.name).join(", ") || item.metadata?.artist_name || "Unknown artist";
-        lastLyricKey = "";
+        const meta = item.metadata || {};
+        fsTitle.textContent = item.name || meta.title || Sago.Settings.t("unknownTrack");
+        fsArtist.textContent = item.artists?.map(a => a.name).join(", ") || meta.artist_name || Sago.Settings.t("unknownArtist");
+        const albumName = item.album?.name || meta.album_title || "";
+        const year = meta.year || (meta.release_date ? String(meta.release_date).slice(0, 4) : "");
+        if (fsAlbum) {
+            fsAlbum.textContent = [albumName, year].filter(Boolean).join("  ·  ");
+            fsAlbum.classList.toggle("hidden", !fsAlbum.textContent);
+        }
 
         const cover = Sago.Engine.getCoverUrl();
         if (cover) {
             fsCover.src = cover;
-            fsBg.style.backgroundImage = `url("${cover}")`;
+            fsBg.style.backgroundImage = `url("${escapeCssUrl(cover)}")`;
         }
         syncPlayIcon();
+        syncMediaButtons();
         syncStatusUi();
     }
 
@@ -2570,31 +4495,97 @@ Sago.Fullscreen = (() => {
         return Boolean(overlay && !overlay.classList.contains("hidden"));
     }
 
+    function startRenderLoop() {
+        if (fsRafId) return;
+        lastFsFrameTime = 0;
+        fsRafId = requestAnimationFrame(renderLoop);
+    }
+
+    function stopRenderLoop() {
+        if (fsRafId) {
+            cancelAnimationFrame(fsRafId);
+            fsRafId = 0;
+        }
+        lastFsFrameTime = 0;
+    }
+
     function open() {
         if (!overlay) return;
         Sago.Intro?.cancel?.();
         syncTrack();
         syncToggles();
-        syncStatusUi();
+        syncLocalizedLabels();
         overlay.classList.remove("hidden");
         resizeCanvas();
+
+        Sago.Lyrics?.setActive?.(true);
+        const snap = Sago.Lyrics?.getSnapshot?.();
+        if (snap) {
+            if (snap.version !== renderedLyricVersion) buildLyricsDom(snap);
+            else centerActiveLyric(true);
+        }
+
+        Sago.Visualizer?.nudgeBridgeReconnect?.(false);
+        clearInterval(clockTimer);
+        clockTimer = setInterval(updateClock, 15000);
+        clearInterval(statePollTimer);
+        statePollTimer = setInterval(syncMediaButtons, 650);
+
         requestAnimationFrame(() => Sago.Visualizer?.refreshCoverCache?.());
+        startRenderLoop();
         resetUiTimer();
     }
 
     function close() {
         if (!overlay) return;
         overlay.classList.add("hidden");
+        stopRenderLoop();
+        Sago.Lyrics?.setActive?.(false);
         clearTimeout(hideTimer);
+        clearTimeout(coverClickTimer);
+        clearInterval(clockTimer);
+        clearInterval(statePollTimer);
+        clockTimer = null;
+        statePollTimer = null;
+        targetTiltX = 0;
+        targetTiltY = 0;
     }
 
-    function renderLoop() {
-        requestAnimationFrame(renderLoop);
-        if (!overlay || overlay.classList.contains("hidden")) return;
+    // =========================================================================
+    // 60/144/240Hz FRAME-RATE-INDEPENDENT & 3-CALL BATCHED RENDER LOOP
+    // (Runs ONLY while Focus Mode is open — 0% background cost when closed!)
+    // =========================================================================
+    function addRoundedRectPath(context, x, y, w, h, radii) {
+        if (typeof context.roundRect === "function") {
+            context.roundRect(x, y, w, h, radii);
+        } else {
+            context.rect(x, y, w, h);
+        }
+    }
 
-        const posMs = Spicetify.Player.getProgress?.() || 0;
-        const durMs = Spicetify.Player.getDuration?.() || 1;
-        const playing = Spicetify.Player.isPlaying?.();
+    function renderLoop(now) {
+        if (!overlay || overlay.classList.contains("hidden")) {
+            fsRafId = 0;
+            return;
+        }
+        fsRafId = requestAnimationFrame(renderLoop);
+
+        const rawDt = lastFsFrameTime ? (now - lastFsFrameTime) : 16.67;
+        lastFsFrameTime = now;
+        const dtMs = clamp(rawDt, 4, 42);
+        const dtScale = dtMs / 16.6667;
+
+        if (manualScrollOffset !== 0 && now > manualScrollUntil) {
+            manualScrollOffset = 0;
+            centerActiveLyric(false);
+        }
+
+        let posMs = 0, durMs = 1, playing = false;
+        try {
+            posMs = Spicetify.Player?.getProgress?.() || 0;
+            durMs = Spicetify.Player?.getDuration?.() || 1;
+            playing = Boolean(Spicetify.Player?.isPlaying?.());
+        } catch (e) {}
 
         if (!isSeeking) {
             const pct = Math.min(100, (posMs / durMs) * 100);
@@ -2616,28 +4607,30 @@ Sago.Fullscreen = (() => {
             }
         }
 
-        const lyricState = Sago.Lyrics?.getActiveState?.() || { current: "", next: "" };
-        const lyricKey = `${lyricState.current}||${lyricState.next}`;
-        if (lyricKey !== lastLyricKey) {
-            fsLyric.textContent = lyricState.current;
-            fsLyricNext.textContent = lyricState.next;
-            lastLyricKey = lyricKey;
-        }
-
         const tel = Sago.Visualizer?.getTelemetry?.() || {
             synced: false,
+            intensityMult: 1,
             beat: 0,
             drop: 0,
+            piano: 0,
             energy: 0,
             bands: null
         };
 
-        // Beat-punched 3D album cover transform (100% GPU compositor, zero CSS repaint!)
+        // Frame-rate-independent inertia-damped 3D tilt + beat punch
+        const tiltAlpha = 1 - Math.pow(1 - 0.14, dtScale);
+        curTiltX += (targetTiltX - curTiltX) * tiltAlpha;
+        curTiltY += (targetTiltY - curTiltY) * tiltAlpha;
         if (fsCover) {
+            const mult = tel.intensityMult || 1;
             const bassScale = Sago.Settings.get("bassTheme")
-                ? 1 + tel.beat * 0.032 + tel.drop * 0.044 + (tel.piano || 0) * 0.012
+                ? 1 + (tel.beat * 0.032 + tel.drop * 0.044 + (tel.piano || 0) * 0.012) * mult
                 : 1;
-            fsCover.style.transform = `perspective(1000px) rotateY(${tiltY.toFixed(2)}deg) rotateX(${tiltX.toFixed(2)}deg) scale(${bassScale.toFixed(4)})`;
+            const tf = `perspective(1000px) rotateY(${curTiltY.toFixed(2)}deg) rotateX(${curTiltX.toFixed(2)}deg) scale(${bassScale.toFixed(4)})`;
+            if (tf !== lastCoverTransform) {
+                lastCoverTransform = tf;
+                fsCover.style.transform = tf;
+            }
         }
 
         const w = canvasW;
@@ -2656,49 +4649,125 @@ Sago.Fullscreen = (() => {
         const liveBands = tel.bands;
         const bandLen = liveBands ? liveBands.length : 0;
 
+        const riseAlpha = 1 - Math.pow(1 - 0.58, dtScale);
+        const fallAlpha = 1 - Math.pow(1 - 0.22, dtScale);
+        const capDrop = 0.014 * dtScale;
+
         for (let i = 0; i < BAR_COUNT; i++) {
             let target = 0.035;
             if (tel.synced && bandLen > 0 && (playing || tel.energy > 0.01)) {
-                // Mirror spectrum symmetrically from center outward (low bass in center, highs at edges)
                 const distFromCenter = Math.abs(i - (BAR_COUNT - 1) / 2) / ((BAR_COUNT - 1) / 2);
                 const bPos = distFromCenter * (bandLen - 1);
                 const b0 = Math.floor(bPos);
                 const b1 = Math.min(bandLen - 1, b0 + 1);
                 const frac = bPos - b0;
                 const val = liveBands[b0] * (1 - frac) + liveBands[b1] * frac;
-                const kickLift = (1 - distFromCenter) * (tel.beat * 0.28 + tel.drop * 0.34);
+                const kickLift = (1 - distFromCenter) * (tel.beat * 0.28 + tel.drop * 0.34) * (tel.intensityMult || 1);
                 target = Math.min(1, val * 0.92 + kickLift);
             }
 
-            smoothBars[i] = target > smoothBars[i]
-                ? smoothBars[i] * 0.42 + target * 0.58
-                : smoothBars[i] * 0.78 + target * 0.22;
-
-            if (smoothBars[i] > peakCaps[i]) {
-                peakCaps[i] = smoothBars[i];
-            } else {
-                peakCaps[i] = Math.max(smoothBars[i], peakCaps[i] - 0.014);
-            }
-
-            const barH = Math.max(2.5, smoothBars[i] * (centerY - 4) * 0.94);
-            const capY = centerY - Math.max(3, peakCaps[i] * (centerY - 4) * 0.94) - 3;
-            const x = i * (barW + gap);
-
-            ctx.fillStyle = `rgba(${ar}, ${ag}, ${ab}, ${(0.55 + tel.beat * 0.28).toFixed(3)})`;
-            ctx.beginPath();
-            ctx.roundRect(x, centerY - barH, barW, barH, [2, 2, 0, 0]);
-            ctx.fill();
-
-            if (tel.synced && peakCaps[i] > 0.09) {
-                ctx.fillStyle = `rgba(${hr}, ${hg}, ${hb}, ${(0.62 + tel.drop * 0.35).toFixed(3)})`;
-                ctx.fillRect(x, capY, barW, 2);
-            }
-
-            ctx.fillStyle = `rgba(${ar}, ${ag}, ${ab}, 0.18)`;
-            ctx.beginPath();
-            ctx.roundRect(x, centerY + 1, barW, barH * 0.44, [0, 0, 2, 2]);
-            ctx.fill();
+            smoothBars[i] += (target - smoothBars[i]) * (target > smoothBars[i] ? riseAlpha : fallAlpha);
+            if (smoothBars[i] > peakCaps[i]) peakCaps[i] = smoothBars[i];
+            else peakCaps[i] = Math.max(smoothBars[i], peakCaps[i] - capDrop);
         }
+
+        // Batched Pass 1: All 36 main spectrum bars in ONE fill()
+        ctx.fillStyle = `rgba(${ar}, ${ag}, ${ab}, ${(0.55 + tel.beat * 0.28).toFixed(3)})`;
+        ctx.beginPath();
+        for (let i = 0; i < BAR_COUNT; i++) {
+            const barH = Math.max(2.5, smoothBars[i] * (centerY - 4) * 0.94);
+            const x = i * (barW + gap);
+            addRoundedRectPath(ctx, x, centerY - barH, barW, barH, TOP_RAD);
+        }
+        ctx.fill();
+
+        // Batched Pass 2: All 36 reflections in ONE fill()
+        ctx.fillStyle = `rgba(${ar}, ${ag}, ${ab}, 0.18)`;
+        ctx.beginPath();
+        for (let i = 0; i < BAR_COUNT; i++) {
+            const barH = Math.max(2.5, smoothBars[i] * (centerY - 4) * 0.94);
+            const x = i * (barW + gap);
+            addRoundedRectPath(ctx, x, centerY + 1, barW, barH * 0.44, BOT_RAD);
+        }
+        ctx.fill();
+
+        // Batched Pass 3: Peak-hold caps (single fillStyle)
+        if (tel.synced) {
+            ctx.fillStyle = `rgba(${hr}, ${hg}, ${hb}, ${(0.62 + tel.drop * 0.35).toFixed(3)})`;
+            for (let i = 0; i < BAR_COUNT; i++) {
+                if (peakCaps[i] > 0.09) {
+                    const capY = centerY - Math.max(3, peakCaps[i] * (centerY - 4) * 0.94) - 3;
+                    ctx.fillRect(i * (barW + gap), capY, barW, 2);
+                }
+            }
+        }
+    }
+
+    function handleKeydown(e) {
+        if (!isOpen()) return false;
+        if (e.ctrlKey || e.metaKey || e.altKey) return false;
+
+        switch (e.code) {
+            case "Space":
+                e.preventDefault();
+                e.stopPropagation();
+                Spicetify.Player.togglePlay?.();
+                return true;
+            case "ArrowLeft":
+                e.preventDefault();
+                e.stopPropagation();
+                seekRelativeMs(e.shiftKey ? -15000 : -5000);
+                return true;
+            case "ArrowRight":
+                e.preventDefault();
+                e.stopPropagation();
+                seekRelativeMs(e.shiftKey ? 15000 : 5000);
+                return true;
+            case "ArrowUp":
+                e.preventDefault();
+                e.stopPropagation();
+                setVolumeSafe((Spicetify.Player.getVolume?.() ?? 0.8) + 0.05, true);
+                return true;
+            case "ArrowDown":
+                e.preventDefault();
+                e.stopPropagation();
+                setVolumeSafe((Spicetify.Player.getVolume?.() ?? 0.8) - 0.05, true);
+                return true;
+            case "KeyM":
+                e.preventDefault();
+                e.stopPropagation();
+                toggleMuteAction();
+                return true;
+            case "KeyL":
+                e.preventDefault();
+                e.stopPropagation();
+                toggleHeartAction();
+                return true;
+            case "KeyS":
+                e.preventDefault();
+                e.stopPropagation();
+                toggleShuffleAction();
+                return true;
+            case "KeyR":
+                e.preventDefault();
+                e.stopPropagation();
+                cycleRepeatAction();
+                return true;
+            case "KeyI":
+                e.preventDefault();
+                e.stopPropagation();
+                Sago.Intro?.play?.(true);
+                return true;
+            case "KeyG": {
+                e.preventDefault();
+                e.stopPropagation();
+                const on = Sago.Settings.toggle("nightRain");
+                const t = Sago.Settings.t;
+                showHudToast(`${t("fsRainShort")}: ${on ? t("hudOn") : t("hudOff")}`);
+                return true;
+            }
+        }
+        return false;
     }
 
     function init() {
@@ -2708,43 +4777,93 @@ Sago.Fullscreen = (() => {
         overlay.innerHTML = `
             <div id="sago-fs-bg"></div>
             <canvas id="sago-fs-bass"></canvas>
-            <button id="sago-fs-close" title="Close (Esc)">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
-            </button>
+
+            <div id="sago-fs-top-left">
+                <span id="sago-fs-clock">00:00</span>
+                <span id="sago-fs-shortcuts-pill">?</span>
+            </div>
+
+            <div id="sago-fs-top-right">
+                <button type="button" id="sago-fs-settings" class="sago-fs-top-btn">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 00.12-.61l-1.92-3.32a.49.49 0 00-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 00-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 00-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>
+                </button>
+                <button type="button" id="sago-fs-close" class="sago-fs-top-btn">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+                </button>
+            </div>
+
+            <div id="sago-fs-hud-toast"></div>
+
             <div class="sago-fs-container">
                 <div class="sago-fs-cover-wrap"><img id="sago-fs-cover" src="" alt="Cover"></div>
                 <div class="sago-fs-info">
-                    <h1 id="sago-fs-title">Track title</h1>
-                    <p id="sago-fs-artist">Artist</p>
-                    <div id="sago-fs-lyrics-box">
-                        <p id="sago-fs-lyric"></p>
-                        <p id="sago-fs-lyric-next"></p>
+                    <h1 id="sago-fs-title"></h1>
+                    <div class="sago-fs-meta-line">
+                        <p id="sago-fs-artist"></p>
+                        <span id="sago-fs-album"></span>
                     </div>
+
+                    <div id="sago-fs-lyrics-viewport">
+                        <div id="sago-fs-lyrics-empty"></div>
+                        <div id="sago-fs-lyrics-track"></div>
+                    </div>
+
                     <div id="sago-fs-vis-wrap"><canvas id="sago-fs-visualizer"></canvas></div>
+
                     <div class="sago-fs-progress-wrap">
                         <div class="sago-fs-time-row"><span id="sago-fs-time-cur">0:00</span><span id="sago-fs-time-tot">0:00</span></div>
                         <input type="range" id="sago-fs-progress" min="0" max="100" step="0.1" value="0">
                     </div>
-                    <div class="sago-fs-controls">
-                        <button class="sago-fs-ctrl-btn" id="sago-fs-prev" title="Previous"><svg width="30" height="30" viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg></button>
-                        <button class="sago-fs-play-btn" id="sago-fs-play" title="Play / Pause"><svg id="sago-fs-play-icon" width="30" height="30" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></button>
-                        <button class="sago-fs-ctrl-btn" id="sago-fs-next" title="Next"><svg width="30" height="30" viewBox="0 0 24 24" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg></button>
+
+                    <div class="sago-fs-bottom-bar">
+                        <div class="sago-fs-controls">
+                            <button type="button" class="sago-fs-aux-btn" id="sago-fs-like"></button>
+                            <button type="button" class="sago-fs-aux-btn" id="sago-fs-shuffle">
+                                <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor"><path d="M10.59 9.17L5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41l-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z"/></svg>
+                            </button>
+                            <button type="button" class="sago-fs-ctrl-btn" id="sago-fs-prev">
+                                <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"/></svg>
+                            </button>
+                            <button type="button" class="sago-fs-play-btn" id="sago-fs-play">
+                                <svg id="sago-fs-play-icon" width="28" height="28" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+                            </button>
+                            <button type="button" class="sago-fs-ctrl-btn" id="sago-fs-next">
+                                <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"/></svg>
+                            </button>
+                            <button type="button" class="sago-fs-aux-btn" id="sago-fs-repeat">
+                                <svg width="19" height="19" viewBox="0 0 24 24" fill="currentColor"><path d="M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z"/></svg>
+                                <span id="sago-fs-repeat-badge">1</span>
+                            </button>
+                        </div>
+
+                        <div class="sago-fs-volume-wrap" id="sago-fs-volume-box">
+                            <button type="button" class="sago-fs-aux-btn" id="sago-fs-mute">
+                                <svg id="sago-fs-vol-icon" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"></svg>
+                            </button>
+                            <input type="range" id="sago-fs-volume" min="0" max="100" step="1" value="80">
+                            <span id="sago-fs-vol-val">80%</span>
+                        </div>
                     </div>
                 </div>
             </div>
+
             <div id="sago-fs-toggles">
                 <label class="sago-fs-toggle-row" for="sago-toggle-bass">
-                    <span>Bass Theme</span>
+                    <span id="sago-lbl-bass"></span>
                     <button type="button" id="sago-toggle-bass" class="sago-fs-toggle-btn" role="switch" aria-checked="true"></button>
                 </label>
+                <label class="sago-fs-toggle-row" for="sago-toggle-rain">
+                    <span id="sago-lbl-rain"></span>
+                    <button type="button" id="sago-toggle-rain" class="sago-fs-toggle-btn" role="switch" aria-checked="true"></button>
+                </label>
                 <label class="sago-fs-toggle-row" for="sago-toggle-intro">
-                    <span>Track Intro</span>
+                    <span id="sago-lbl-intro"></span>
                     <button type="button" id="sago-toggle-intro" class="sago-fs-toggle-btn" role="switch" aria-checked="true"></button>
                 </label>
                 <div class="sago-fs-sync-divider"></div>
                 <div class="sago-fs-sync-row">
-                    <button type="button" id="sago-sync-badge" title="Click for Live Audio Sync setup"><span id="sago-sync-dot"></span><span id="sago-sync-text">SYNC SETUP</span></button>
-                    <button type="button" id="sago-btn-loopback" title="Capture system loopback (Linux Monitor / Windows Stereo Mix)">Loopback</button>
+                    <button type="button" id="sago-sync-badge"><span id="sago-sync-dot"></span><span id="sago-sync-text"></span></button>
+                    <button type="button" id="sago-btn-loopback">Loopback</button>
                 </div>
             </div>
         `;
@@ -2755,28 +4874,106 @@ Sago.Fullscreen = (() => {
         fsCover = overlay.querySelector("#sago-fs-cover");
         fsTitle = overlay.querySelector("#sago-fs-title");
         fsArtist = overlay.querySelector("#sago-fs-artist");
-        fsLyric = overlay.querySelector("#sago-fs-lyric");
-        fsLyricNext = overlay.querySelector("#sago-fs-lyric-next");
+        fsAlbum = overlay.querySelector("#sago-fs-album");
+        lyricsViewport = overlay.querySelector("#sago-fs-lyrics-viewport");
+        lyricsTrack = overlay.querySelector("#sago-fs-lyrics-track");
+        lyricsEmptyEl = overlay.querySelector("#sago-fs-lyrics-empty");
         canvas = overlay.querySelector("#sago-fs-visualizer");
         ctx = canvas.getContext("2d");
         progress = overlay.querySelector("#sago-fs-progress");
         timeCur = overlay.querySelector("#sago-fs-time-cur");
         timeTot = overlay.querySelector("#sago-fs-time-tot");
         playIcon = overlay.querySelector("#sago-fs-play-icon");
+
+        btnClose = overlay.querySelector("#sago-fs-close");
+        btnSettings = overlay.querySelector("#sago-fs-settings");
+        btnPrev = overlay.querySelector("#sago-fs-prev");
+        btnPlay = overlay.querySelector("#sago-fs-play");
+        btnNext = overlay.querySelector("#sago-fs-next");
+        btnLike = overlay.querySelector("#sago-fs-like");
+        btnShuffle = overlay.querySelector("#sago-fs-shuffle");
+        btnRepeat = overlay.querySelector("#sago-fs-repeat");
+        repeatBadge = overlay.querySelector("#sago-fs-repeat-badge");
+        btnMute = overlay.querySelector("#sago-fs-mute");
+        volIcon = overlay.querySelector("#sago-fs-vol-icon");
+        volSlider = overlay.querySelector("#sago-fs-volume");
+        volValEl = overlay.querySelector("#sago-fs-vol-val");
+
         btnBassToggle = overlay.querySelector("#sago-toggle-bass");
+        btnRainToggle = overlay.querySelector("#sago-toggle-rain");
         btnIntroToggle = overlay.querySelector("#sago-toggle-intro");
+        lblBass = overlay.querySelector("#sago-lbl-bass");
+        lblRain = overlay.querySelector("#sago-lbl-rain");
+        lblIntro = overlay.querySelector("#sago-lbl-intro");
         syncBadge = overlay.querySelector("#sago-sync-badge");
         syncText = overlay.querySelector("#sago-sync-text");
         btnLoopback = overlay.querySelector("#sago-btn-loopback");
+        fsClockEl = overlay.querySelector("#sago-fs-clock");
+        fsShortcutsPill = overlay.querySelector("#sago-fs-shortcuts-pill");
+        fsToastEl = overlay.querySelector("#sago-fs-hud-toast");
 
         syncToggles();
-        syncStatusUi();
-        Sago.Settings.onChange(syncToggles);
+        syncLocalizedLabels();
+
+        Sago.Settings.onChange(name => {
+            syncToggles();
+            if (name === "language") syncLocalizedLabels();
+            if (name === "perfMode" && isOpen()) resizeCanvas();
+        });
         Sago.Visualizer?.onStatusChange?.(syncStatusUi);
+        Sago.Lyrics?.onChange?.(onLyricsUpdated);
+
+        lyricsTrack.addEventListener("click", e => {
+            const row = e.target.closest(".sago-lyric-row.is-synced");
+            if (!row) return;
+            e.stopPropagation();
+            const idx = Number(row.dataset.idx);
+            if (Number.isFinite(idx)) {
+                manualScrollOffset = 0;
+                manualScrollUntil = 0;
+                if (Sago.Lyrics.seekToLine(idx)) {
+                    centerActiveLyric(false);
+                }
+            }
+            resetUiTimer();
+        });
+
+        lyricsViewport.addEventListener("wheel", e => {
+            if (!lyricNodes.length) return;
+            e.preventDefault();
+            e.stopPropagation();
+            const maxSpan = Math.max(120, lyricsTrack.scrollHeight * 0.45);
+            manualScrollOffset = clamp(manualScrollOffset - e.deltaY * 0.55, -maxSpan, maxSpan);
+            manualScrollUntil = performance.now() + 4000;
+            centerActiveLyric(false);
+            resetUiTimer();
+        }, { passive: false });
+
+        // Debounced click -> play/pause so dblclick -> replay Track Intro never stutters audio!
+        fsCover.addEventListener("click", e => {
+            e.stopPropagation();
+            resetUiTimer();
+            clearTimeout(coverClickTimer);
+            coverClickTimer = setTimeout(() => {
+                coverClickTimer = null;
+                Spicetify.Player.togglePlay?.();
+            }, 220);
+        });
+        fsCover.addEventListener("dblclick", e => {
+            e.stopPropagation();
+            clearTimeout(coverClickTimer);
+            coverClickTimer = null;
+            Sago.Intro?.play?.(true);
+        });
 
         btnBassToggle.onclick = e => {
             e.stopPropagation();
             Sago.Settings.toggle("bassTheme");
+            resetUiTimer();
+        };
+        btnRainToggle.onclick = e => {
+            e.stopPropagation();
+            Sago.Settings.toggle("nightRain");
             resetUiTimer();
         };
         btnIntroToggle.onclick = e => {
@@ -2792,27 +4989,47 @@ Sago.Fullscreen = (() => {
         };
         syncBadge.onclick = e => {
             e.stopPropagation();
-            close();
-            openSyncSetupModal();
+            Sago.Settings.openSyncModal();
+            resetUiTimer();
+        };
+        btnSettings.onclick = e => {
+            e.stopPropagation();
+            Sago.Settings.openModal();
+        };
+        fsShortcutsPill.onclick = e => {
+            e.stopPropagation();
+            showHudToast(Sago.Settings.t("fsShortcutsTitle"));
+            resetUiTimer();
         };
 
-        window.addEventListener("resize", resizeCanvas);
-        overlay.addEventListener("mousemove", e => {
-            if (overlay.classList.contains("hidden")) return;
-            tiltY = (window.innerWidth / 2 - e.pageX) / 36;
-            tiltX = (window.innerHeight / 2 - e.pageY) / 36;
-            resetUiTimer();
-        });
-        overlay.addEventListener("mouseleave", () => {
-            tiltX = 0;
-            tiltY = 0;
-        });
-        overlay.addEventListener("click", resetUiTimer);
+        btnClose.onclick = close;
+        btnPrev.onclick = () => Spicetify.Player.back?.();
+        btnNext.onclick = () => Spicetify.Player.next?.();
+        btnPlay.onclick = () => Spicetify.Player.togglePlay?.();
+        btnLike.onclick = e => { e.stopPropagation(); toggleHeartAction(); resetUiTimer(); };
+        btnShuffle.onclick = e => { e.stopPropagation(); toggleShuffleAction(); resetUiTimer(); };
+        btnRepeat.onclick = e => { e.stopPropagation(); cycleRepeatAction(); resetUiTimer(); };
+        btnMute.onclick = e => { e.stopPropagation(); toggleMuteAction(); resetUiTimer(); };
 
-        overlay.querySelector("#sago-fs-close").onclick = close;
-        overlay.querySelector("#sago-fs-prev").onclick = () => Spicetify.Player.back();
-        overlay.querySelector("#sago-fs-next").onclick = () => Spicetify.Player.next();
-        overlay.querySelector("#sago-fs-play").onclick = () => Spicetify.Player.togglePlay();
+        volSlider.oninput = e => {
+            isAdjustingVol = true;
+            const pct = Number(e.target.value);
+            volSlider.style.setProperty("--vol", `${pct}%`);
+            volValEl.textContent = `${pct}%`;
+            setVolumeSafe(pct / 100, false);
+        };
+        volSlider.onchange = () => {
+            isAdjustingVol = false;
+            syncMediaButtons();
+        };
+        overlay.querySelector("#sago-fs-volume-box").addEventListener("wheel", e => {
+            e.preventDefault();
+            e.stopPropagation();
+            const cur = Spicetify.Player.getVolume?.() ?? 1;
+            const step = e.deltaY < 0 ? 0.05 : -0.05;
+            setVolumeSafe(cur + step, true);
+            resetUiTimer();
+        }, { passive: false });
 
         progress.oninput = e => {
             isSeeking = true;
@@ -2820,50 +5037,133 @@ Sago.Fullscreen = (() => {
             timeCur.textContent = formatMs((Number(e.target.value) / 100) * (Spicetify.Player.getDuration?.() || 0));
         };
         progress.onchange = e => {
-            Spicetify.Player.seek(Number(e.target.value) / 100);
+            Spicetify.Player.seek?.(Number(e.target.value) / 100);
             isSeeking = false;
         };
 
-        document.addEventListener("keydown", e => {
-            if (e.key === "Escape" && !overlay.classList.contains("hidden")) close();
-            if (e.altKey && e.code === "KeyF") {
-                e.preventDefault();
-                overlay.classList.contains("hidden") ? open() : close();
-            }
+        window.addEventListener("resize", () => {
+            if (isOpen()) resizeCanvas();
         });
+        overlay.addEventListener("mousemove", e => {
+            if (!isOpen()) return;
+            const normX = (e.clientX / Math.max(1, window.innerWidth)) - 0.5;
+            const normY = (e.clientY / Math.max(1, window.innerHeight)) - 0.5;
+            targetTiltY = clamp(-normX * 28, -16, 16);
+            targetTiltX = clamp(-normY * 24, -14, 14);
+            resetUiTimer();
+        });
+        overlay.addEventListener("mouseleave", () => {
+            targetTiltX = 0;
+            targetTiltY = 0;
+        });
+        overlay.addEventListener("click", resetUiTimer);
 
         Spicetify.Player.addEventListener("songchange", () => {
-            if (!overlay.classList.contains("hidden")) syncTrack();
+            if (isOpen()) syncTrack();
         });
         Spicetify.Player.addEventListener("onplaypause", syncPlayIcon);
-        renderLoop();
     }
 
-    return { init, open, close, isOpen };
+    return { init, open, close, isOpen, handleKeydown };
 })();
 
 
 // === main.js ===
 (async function Bootstrap() {
-    while (!Spicetify?.Player) {
+    while (!Spicetify?.Player || typeof Spicetify.Player.addEventListener !== "function") {
         await new Promise(resolve => setTimeout(resolve, 100));
     }
-    Sago.Engine.init();
-    Sago.Visualizer.init();
-    Sago.Lyrics.init();
-    Sago.Fullscreen.init();
-    Sago.Intro.init();
+
+    const safeInit = (label, fn) => {
+        try {
+            const res = fn();
+            if (res && typeof res.catch === "function") {
+                res.catch(err => console.warn(`[Sago UI] ${label} async init isolated:`, err));
+            }
+        } catch (err) {
+            console.warn(`[Sago UI] ${label} init isolated:`, err);
+        }
+    };
+
+    const isTypingTarget = el => {
+        if (!el) return false;
+        const tag = el.tagName;
+        return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el.isContentEditable;
+    };
+
+    // Global capture-phase hotkey router (decoupled from Fullscreen so Alt+S & Esc always work!)
+    document.addEventListener("keydown", e => {
+        if (isTypingTarget(e.target) && e.key !== "Escape") return;
+
+        if (e.key === "Escape") {
+            if (Sago.Settings.closeAnyModal()) {
+                e.preventDefault();
+                e.stopPropagation();
+                return;
+            }
+            if (Sago.Fullscreen?.isOpen?.()) {
+                e.preventDefault();
+                e.stopPropagation();
+                Sago.Fullscreen.close();
+                return;
+            }
+        }
+
+        if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === "KeyF") {
+            e.preventDefault();
+            e.stopPropagation();
+            if (Sago.Fullscreen?.isOpen?.()) Sago.Fullscreen.close();
+            else Sago.Fullscreen?.open?.();
+            return;
+        }
+
+        if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === "KeyS") {
+            e.preventDefault();
+            e.stopPropagation();
+            Sago.Settings.toggleModal();
+            return;
+        }
+
+        if (Sago.Settings.isModalOpen() || Sago.Settings.isSyncModalOpen()) return;
+        Sago.Fullscreen?.handleKeydown?.(e);
+    }, true);
+
+    safeInit("Engine", () => Sago.Engine.init());
+    safeInit("Visualizer", () => Sago.Visualizer.init());
+    safeInit("Lyrics", () => Sago.Lyrics.init());
+    safeInit("Fullscreen", () => Sago.Fullscreen.init());
+    safeInit("Intro", () => Sago.Intro.init());
 
     try {
         if (Spicetify.Topbar?.Button) {
+            const settingsIcon = `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"/></svg>`;
             const fsIcon = `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg>`;
-            new Spicetify.Topbar.Button("Sago Focus Mode (Alt+F)", fsIcon, Sago.Fullscreen.open, false, true);
+
+            const btnSettings = new Spicetify.Topbar.Button(Sago.Settings.t("topbarSettings"), settingsIcon, Sago.Settings.toggleModal, false, true);
+            const btnFocus = new Spicetify.Topbar.Button(Sago.Settings.t("topbarFocus"), fsIcon, Sago.Fullscreen.open, false, true);
+
+            const updateTopbarLabel = (btn, label) => {
+                if (!btn) return;
+                try { btn.label = label; } catch (e) {}
+                if (btn.element) {
+                    btn.element.setAttribute("title", label);
+                    btn.element.setAttribute("aria-label", label);
+                    btn.element._tippy?.setContent?.(label);
+                }
+            };
+
+            Sago.Settings.onChange(name => {
+                if (name === "language") {
+                    updateTopbarLabel(btnSettings, Sago.Settings.t("topbarSettings"));
+                    updateTopbarLabel(btnFocus, Sago.Settings.t("topbarFocus"));
+                }
+            });
         }
     } catch (error) {
-        console.info("[Sago UI] Topbar button skipped (Alt+F active).");
+        console.info("[Sago UI] Topbar buttons skipped (Alt+F / Alt+S active).");
     }
 
-    console.info("[Sago UI] Engines ready.");
+    console.info("[Sago UI] All engines ready (sago-theme-new v2).");
 })();
 
 

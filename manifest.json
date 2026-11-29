@@ -1,7 +1,7 @@
 [
   {
     "name": "Sago UI",
-    "description": "Dark, misty, minimal glassmorphism Spicetify theme with an album-adaptive muted palette, real-time audio-synced shockwave/ember explosions, cinematic track-change intro, and Alt+F 3D focus mode.",
+    "description": "Dark, misty, melancholic glassmorphism Spicetify theme with an album-adaptive & classic palette engine, Night Rain atmosphere, real-time Spotify-isolated audio explosions (Windows & Linux), Alt+S minimal settings (TR/EN), cinematic track intro, and Alt+F 3D focus mode with 5-line click-to-seek lyrics.",
     "preview": "assets/preview.png",
     "readme": "README.md",
     "usercss": "user.css",
@@ -23,6 +23,7 @@
       "grey",
       "melancholic",
       "visualizer",
+      "rain",
       "fullscreen",
       "lyrics"
     ]

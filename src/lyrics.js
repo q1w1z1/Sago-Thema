@@ -1,11 +1,35 @@
 Sago.Lyrics = (() => {
     let lines = [];
     let isSynced = false;
-    let enabled = false;
+    let status = "empty"; // "loading" | "ready" | "empty"
     let loadToken = 0;
+    let trackVersion = 0;
     let lastIndex = -1;
     let unsyncedElapsedMs = 0;
     let lastTickTime = 0;
+    let active = false;
+    let tickTimer = 0;
+    let loadedTrackUri = "";
+    const listeners = [];
+
+    function emitChange() {
+        const snap = getSnapshot();
+        listeners.forEach(fn => {
+            try { fn(snap); } catch (e) {}
+        });
+    }
+
+    function onChange(fn) {
+        if (typeof fn === "function") listeners.push(fn);
+    }
+
+    function normalizeText(str) {
+        return String(str || "")
+            .toLowerCase()
+            .replace(/\(.*?\)|\[.*?\]/g, "")
+            .replace(/[^a-z0-9\u00c0-\u024f\u0400-\u04ff\u011e\u011f\u0130\u0131\u015e\u015f]+/g, " ")
+            .trim();
+    }
 
     function normalize(raw) {
         const sources = [
@@ -18,18 +42,23 @@ Sago.Lyrics = (() => {
         ];
         const source = sources.find(Array.isArray);
         if (!source) return [];
+
+        let usesMsField = false;
         const parsed = source
-            .map(line => ({
-                text: String(line?.words ?? line?.text ?? line?.line ?? "").trim(),
-                time: Number(line?.startTimeMs ?? line?.startTime ?? line?.time ?? 0)
-            }))
-            .filter(line => line.text && Number.isFinite(line.time))
+            .map(line => {
+                if (line?.startTimeMs !== undefined) usesMsField = true;
+                return {
+                    text: String(line?.words ?? line?.text ?? line?.line ?? "").trim(),
+                    time: Number(line?.startTimeMs ?? line?.startTime ?? line?.time ?? 0)
+                };
+            })
+            .filter(line => line.text && line.text !== "♪" && Number.isFinite(line.time))
             .sort((a, b) => a.time - b.time);
 
         if (!parsed.length) return [];
 
         const maxTime = parsed[parsed.length - 1].time;
-        if (maxTime > 0 && maxTime < 600) {
+        if (!usesMsField && maxTime > 0 && maxTime < 600) {
             parsed.forEach(line => { line.time *= 1000; });
         }
         return parsed;
@@ -38,7 +67,7 @@ Sago.Lyrics = (() => {
     function parseLrc(lrcText) {
         if (typeof lrcText !== "string" || !lrcText.trim()) return [];
         const result = [];
-        const tagRegex = /\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]/g;
+        const tagRegex = /\[(\d{1,3}):(\d{2})(?:\.(\d{1,3}))?\]/g;
         for (const rawLine of lrcText.split(/\r?\n/)) {
             const times = [];
             let match;
@@ -66,6 +95,42 @@ Sago.Lyrics = (() => {
             .map(line => line.trim())
             .filter(Boolean)
             .map(text => ({ text, time: 0 }));
+    }
+
+    function pickBestLrcLibCandidate(list, title, artist, durationSec) {
+        if (!Array.isArray(list) || !list.length) return null;
+        const normTitle = normalizeText(title);
+        const normArtist = normalizeText(artist);
+
+        const scored = list
+            .filter(entry => entry && (entry.syncedLyrics || entry.plainLyrics))
+            .map(entry => {
+                const dur = Number(entry.duration) || 0;
+                const durDiff = durationSec > 0 && dur > 0 ? Math.abs(dur - durationSec) : 0;
+                const eTitle = normalizeText(entry.trackName || entry.name);
+                const eArtist = normalizeText(entry.artistName);
+                const titleExact = Boolean(normTitle && eTitle === normTitle);
+                const titleMatch = titleExact || Boolean(normTitle && (eTitle.includes(normTitle) || normTitle.includes(eTitle)));
+                const artistMatch = Boolean(normArtist && (eArtist.includes(normArtist) || normArtist.includes(eArtist)));
+                const durOk = durationSec <= 0 || dur <= 0 || durDiff <= 7;
+
+                let score = 0;
+                if (entry.syncedLyrics) score += 30;
+                if (titleExact) score += 28;
+                else if (titleMatch) score += 16;
+                if (artistMatch) score += 24;
+                if (durOk) score += Math.max(0, 20 - durDiff * 2.5);
+                else score -= 45;
+
+                return { entry, score, durOk, titleMatch, artistMatch };
+            })
+            .sort((a, b) => b.score - a.score);
+
+        const best = scored[0];
+        if (!best) return null;
+        if (!best.durOk && !best.artistMatch) return null;
+        if (best.score < 20) return null;
+        return best.entry;
     }
 
     async function probeCosmosColorLyrics(trackId) {
@@ -111,18 +176,22 @@ Sago.Lyrics = (() => {
     }
 
     function getTrackMeta() {
-        const item = Spicetify.Player.data?.item;
-        const meta = item?.metadata || {};
-        const title = item?.name || meta.title || "";
-        const artist = item?.artists?.[0]?.name || meta.artist_name || "";
-        const album = item?.album?.name || meta.album_title || "";
-        const durationMs = Spicetify.Player.getDuration?.() || Number(meta.duration) || 0;
-        return {
-            title: title.trim(),
-            artist: artist.trim(),
-            album: album.trim(),
-            durationSec: durationMs > 0 ? Math.round(durationMs / 1000) : 0
-        };
+        try {
+            const item = Spicetify.Player?.data?.item;
+            const meta = item?.metadata || {};
+            const title = item?.name || meta.title || "";
+            const artist = item?.artists?.[0]?.name || meta.artist_name || "";
+            const album = item?.album?.name || meta.album_title || "";
+            const durationMs = Spicetify.Player?.getDuration?.() || Number(meta.duration) || 0;
+            return {
+                title: title.trim(),
+                artist: artist.trim(),
+                album: album.trim(),
+                durationSec: durationMs > 0 ? Math.round(durationMs / 1000) : 0
+            };
+        } catch (e) {
+            return { title: "", artist: "", album: "", durationSec: 0 };
+        }
     }
 
     async function probeLrcLib() {
@@ -144,9 +213,7 @@ Sago.Lyrics = (() => {
                 response = await fetch(`https://lrclib.net/api/search?${searchParams.toString()}`);
                 if (response.ok) {
                     const list = await response.json();
-                    if (Array.isArray(list) && list.length) {
-                        data = list.find(entry => entry.syncedLyrics) || list.find(entry => entry.plainLyrics) || null;
-                    }
+                    data = pickBestLrcLibCandidate(list, title, artist, durationSec);
                 }
             }
 
@@ -176,25 +243,43 @@ Sago.Lyrics = (() => {
         return [];
     }
 
-    function clear() {
-        enabled = false;
+    function resetState(nextStatus) {
+        status = nextStatus;
         lines = [];
         isSynced = false;
         lastIndex = -1;
         unsyncedElapsedMs = 0;
+        trackVersion++;
+        emitChange();
+    }
+
+    function getCurrentUri() {
+        try {
+            const item = Spicetify.Player?.data?.item;
+            return item?.uri || item?.metadata?.uri || "";
+        } catch (e) {
+            return "";
+        }
     }
 
     function tick() {
         const now = performance.now();
-        const dt = lastTickTime ? now - lastTickTime : 0;
+        const dt = lastTickTime ? Math.min(1000, Math.max(0, now - lastTickTime)) : 0;
         lastTickTime = now;
 
-        if (!enabled || !lines.length) return;
-        const playing = typeof Spicetify.Player.isPlaying === "function" ? Spicetify.Player.isPlaying() : true;
-        if (!playing && lastIndex !== -1) return;
+        if (!active || status !== "ready" || !lines.length) return;
+        let playing = true;
+        let posMs = 0;
+        let durMs = 0;
+        try {
+            playing = typeof Spicetify.Player?.isPlaying === "function" ? Boolean(Spicetify.Player.isPlaying()) : true;
+            posMs = Spicetify.Player?.getProgress?.() || 0;
+            durMs = Spicetify.Player?.getDuration?.() || 0;
+        } catch (e) {}
 
+        let nextIdx = lastIndex;
         if (isSynced) {
-            const positionMs = Spicetify.Player.getProgress?.() || 0;
+            const positionMs = posMs + 90; // slight 90ms visual lead for crisp vocal lock
             let lo = 0;
             let hi = lines.length - 1;
             let idx = 0;
@@ -207,15 +292,54 @@ Sago.Lyrics = (() => {
                     hi = mid - 1;
                 }
             }
-            lastIndex = idx;
+            nextIdx = idx;
+        } else if (durMs > 1000 && posMs >= 0) {
+            const ratio = Math.min(0.9999, Math.max(0, posMs / durMs));
+            nextIdx = Math.floor(ratio * lines.length);
         } else {
             if (playing) unsyncedElapsedMs += dt;
-            lastIndex = Math.floor(unsyncedElapsedMs / 6500) % lines.length;
+            nextIdx = Math.floor(unsyncedElapsedMs / 6500) % lines.length;
+        }
+
+        if (nextIdx !== lastIndex) {
+            lastIndex = nextIdx;
+            emitChange();
         }
     }
 
+    function seekToLine(index) {
+        if (status !== "ready" || !isSynced) return false;
+        const line = lines[index];
+        if (!line || !Number.isFinite(line.time)) return false;
+        try {
+            const targetMs = Math.max(0, line.time);
+            const durMs = Spicetify.Player.getDuration?.() || 0;
+            if (durMs > 0) {
+                const pct = Math.min(0.999, Math.max(0, targetMs / durMs));
+                Spicetify.Player.seek?.(pct);
+            } else {
+                Spicetify.Player.seek?.(Math.max(2, Math.round(targetMs)));
+            }
+            lastIndex = index;
+            emitChange();
+            return true;
+        } catch (e) {
+            return false;
+        }
+    }
+
+    function getSnapshot() {
+        return {
+            version: trackVersion,
+            status,
+            isSynced,
+            lines,
+            activeIndex: lastIndex
+        };
+    }
+
     function getActiveState() {
-        if (!enabled || lastIndex < 0 || !lines[lastIndex]) {
+        if (status !== "ready" || lastIndex < 0 || !lines[lastIndex]) {
             return { current: "", next: "" };
         }
         return {
@@ -224,36 +348,94 @@ Sago.Lyrics = (() => {
         };
     }
 
-    async function load() {
-        const current = ++loadToken;
-        clear();
-        const item = Spicetify.Player.data?.item;
-        const uri = item?.uri || item?.metadata?.uri;
+    async function load(force = false) {
+        if (!active && !force) return;
+        const uri = getCurrentUri();
         const trackId = typeof uri === "string" ? uri.split(":").pop() : "";
-        if (!trackId) return;
+        if (!trackId) {
+            loadedTrackUri = "";
+            resetState("empty");
+            return;
+        }
+        if (!force && uri === loadedTrackUri && status === "ready") {
+            tick();
+            return;
+        }
+
+        const current = ++loadToken;
+        loadedTrackUri = uri;
+        resetState("loading");
         try {
             const found = await resolve(uri, trackId);
             if (current !== loadToken) return;
-            if (!found.length) return;
+            if (!found.length) {
+                resetState("empty");
+                return;
+            }
             lines = found;
             isSynced = lines.some(line => line.time > 0);
             lastIndex = -1;
             unsyncedElapsedMs = 0;
             lastTickTime = performance.now();
-            enabled = true;
+            status = "ready";
+            trackVersion++;
             tick();
-        } catch (error) {}
-    }
-
-    async function init() {
-        setInterval(tick, 180);
-        Spicetify.Player.addEventListener("songchange", load);
-        Spicetify.Player.addEventListener("onplaypause", tick);
-        for (let tries = 0; tries < 25 && !Spicetify.Player.data?.item; tries++) {
-            await new Promise(resolve => setTimeout(resolve, 200));
+            if (lastIndex === -1 && lines.length) {
+                lastIndex = 0;
+                emitChange();
+            }
+        } catch (error) {
+            if (current === loadToken) resetState("empty");
         }
-        load();
     }
 
-    return { init, load, getActiveState };
+    function setActive(nextActive) {
+        const next = Boolean(nextActive);
+        if (active === next) {
+            if (active && loadedTrackUri !== getCurrentUri()) load(false);
+            return;
+        }
+        active = next;
+        if (active) {
+            lastTickTime = performance.now();
+            clearInterval(tickTimer);
+            tickTimer = setInterval(tick, 120);
+            if (loadedTrackUri !== getCurrentUri() || status === "empty") {
+                load(false);
+            } else {
+                tick();
+            }
+        } else {
+            clearInterval(tickTimer);
+            tickTimer = 0;
+        }
+    }
+
+    function init() {
+        Spicetify.Player.addEventListener("songchange", () => {
+            loadedTrackUri = "";
+            if (active) {
+                load(true);
+            } else {
+                loadToken++;
+                resetState("empty");
+            }
+        });
+        Spicetify.Player.addEventListener("onplaypause", () => {
+            if (active) tick();
+        });
+    }
+
+    return {
+        init,
+        load,
+        setActive,
+        getActiveState,
+        getSnapshot,
+        seekToLine,
+        onChange,
+        parseLrc,
+        normalize,
+        pickBestLrcLibCandidate
+    };
 })();

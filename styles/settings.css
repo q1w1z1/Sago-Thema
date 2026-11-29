@@ -1,0 +1,442 @@
+/* Sago UI — Self-Contained Frosted Glass Modals (Settings & Sync Setup) */
+.sago-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 10200;
+    background: rgba(5, 5, 7, 0.68);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    opacity: 1;
+    visibility: visible;
+    transition: opacity 0.25s ease, visibility 0.25s ease;
+    user-select: none;
+}
+
+.sago-modal-backdrop.sago-sync-layer {
+    z-index: 10250;
+}
+
+.sago-modal-backdrop.hidden {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+}
+
+.sago-modal-panel {
+    width: 100%;
+    max-width: 560px;
+    max-height: min(86vh, 760px);
+    display: flex;
+    flex-direction: column;
+    border-radius: 16px;
+    background: rgba(13, 13, 17, 0.92);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    box-shadow: 0 28px 72px rgba(0, 0, 0, 0.82), 0 0 32px rgba(var(--sago-accent-rgb), 0.12);
+    overflow: hidden;
+    color: #d9d9dc;
+    font-family: system-ui, -apple-system, "Segoe UI", "Inter", "Ubuntu", sans-serif;
+    transform: translateY(0) scale(1);
+    transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sago-modal-backdrop.hidden .sago-modal-panel {
+    transform: translateY(12px) scale(0.98);
+}
+
+.sago-modal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 16px 20px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+    background: rgba(18, 18, 23, 0.65);
+}
+
+.sago-modal-title-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.sago-modal-title {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    color: #ececf2;
+}
+
+.sago-modal-subtitle {
+    margin: 0;
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    color: #8e8e96;
+}
+
+.sago-modal-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.sago-lang-pill {
+    display: inline-flex;
+    border-radius: 8px;
+    padding: 2px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.sago-lang-btn {
+    background: transparent;
+    border: none;
+    color: #8e8e96;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    padding: 4px 8px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background 0.2s ease, color 0.2s ease;
+}
+
+.sago-lang-btn.active {
+    background: rgba(var(--sago-accent-rgb), 0.38);
+    color: #f0f0f5;
+}
+
+.sago-modal-close {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    background: rgba(255, 255, 255, 0.04);
+    color: #c8c8d0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background 0.2s ease, color 0.2s ease, transform 0.2s ease;
+}
+
+.sago-modal-close:hover {
+    background: rgba(var(--sago-accent-rgb), 0.3);
+    color: #ffffff;
+    transform: scale(1.06);
+}
+
+.sago-modal-body {
+    padding: 16px 20px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.sago-settings-section {
+    background: rgba(255, 255, 255, 0.025);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-radius: 12px;
+    padding: 13px 15px;
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+}
+
+.sago-section-heading {
+    margin: 0;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--sago-accent);
+}
+
+.sago-setting-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+}
+
+.sago-setting-row.col {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+}
+
+.sago-setting-label-group {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.sago-setting-label {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: #e2e2e8;
+}
+
+.sago-setting-hint {
+    font-size: 11px;
+    color: #888892;
+    line-height: 1.35;
+}
+
+.sago-setting-val {
+    font-size: 11.5px;
+    font-weight: 700;
+    color: #dcdce4;
+    font-variant-numeric: tabular-nums;
+}
+
+.sago-seg-group {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+    gap: 6px;
+}
+
+.sago-seg-btn {
+    padding: 7px 10px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    background: rgba(255, 255, 255, 0.03);
+    color: #9e9ea8;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: center;
+    transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+.sago-seg-btn:hover {
+    background: rgba(255, 255, 255, 0.07);
+    color: #e0e0e8;
+}
+
+.sago-seg-btn.active {
+    background: rgba(var(--sago-accent-rgb), 0.28);
+    border-color: rgba(var(--sago-accent-rgb), 0.72);
+    color: #f2f2f7;
+    box-shadow: 0 0 12px rgba(var(--sago-accent-rgb), 0.16);
+}
+
+.sago-preset-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+    margin-top: 2px;
+    transition: opacity 0.25s ease;
+}
+
+.sago-preset-grid.disabled {
+    opacity: 0.34;
+    pointer-events: none;
+}
+
+.sago-preset-btn {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 7px 10px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: rgba(255, 255, 255, 0.025);
+    color: #c6c6d0;
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: pointer;
+    text-align: left;
+    transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+.sago-preset-btn:hover {
+    background: rgba(255, 255, 255, 0.06);
+    color: #ececf2;
+}
+
+.sago-preset-btn.active {
+    background: rgba(var(--sago-accent-rgb), 0.22);
+    border-color: rgba(var(--sago-accent-rgb), 0.68);
+    color: #ffffff;
+}
+
+.sago-preset-swatch {
+    width: 13px;
+    height: 13px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    flex-shrink: 0;
+}
+
+.sago-range {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 4px;
+    border-radius: 999px;
+    background: linear-gradient(
+        to right,
+        var(--sago-accent) var(--rng-pct, 50%),
+        rgba(255, 255, 255, 0.12) var(--rng-pct, 50%)
+    );
+    outline: none;
+    cursor: pointer;
+}
+
+.sago-range::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: #e4e4ec;
+    border: 2px solid var(--sago-accent);
+    box-shadow: 0 0 10px rgba(var(--sago-accent-rgb), 0.5);
+    cursor: pointer;
+    transition: transform 0.15s ease;
+}
+
+.sago-range::-webkit-slider-thumb:hover {
+    transform: scale(1.14);
+}
+
+.sago-switch {
+    position: relative;
+    width: 38px;
+    height: 20px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.07);
+    cursor: pointer;
+    padding: 0;
+    flex-shrink: 0;
+    transition: background 0.22s ease, border-color 0.22s ease;
+}
+
+.sago-switch::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: rgba(217, 217, 220, 0.72);
+    transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), background 0.22s ease;
+}
+
+.sago-switch[aria-checked="true"] {
+    background: rgba(var(--sago-accent-rgb), 0.52);
+    border-color: rgba(var(--sago-accent-rgb), 0.85);
+}
+
+.sago-switch[aria-checked="true"]::after {
+    transform: translateX(18px);
+    background: #f0f0f5;
+}
+
+.sago-divider-thin {
+    height: 1px;
+    background: rgba(255, 255, 255, 0.055);
+}
+
+.sago-modal-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 12px 20px;
+    border-top: 1px solid rgba(255, 255, 255, 0.07);
+    background: rgba(10, 10, 13, 0.72);
+}
+
+.sago-telemetry-strip {
+    font-size: 11px;
+    color: #92929c;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.03em;
+}
+
+.sago-footer-btns {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.sago-btn {
+    padding: 6px 12px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.05);
+    color: #dcdce4;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+
+.sago-btn:hover {
+    background: rgba(255, 255, 255, 0.11);
+    color: #ffffff;
+}
+
+.sago-btn.primary {
+    background: rgba(var(--sago-accent-rgb), 0.36);
+    border-color: rgba(var(--sago-accent-rgb), 0.78);
+    color: #ffffff;
+}
+
+.sago-btn.primary:hover {
+    background: rgba(var(--sago-accent-rgb), 0.54);
+}
+
+.sago-code-box {
+    margin: 0;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: rgba(6, 6, 8, 0.92);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    color: #e2e2ea;
+    font-family: Consolas, "JetBrains Mono", "Courier New", monospace;
+    font-size: 11.5px;
+    overflow-x: auto;
+    user-select: text;
+    white-space: pre;
+}
+
+.sago-os-tabs {
+    display: flex;
+    gap: 6px;
+}
+
+.sago-switch-row {
+    cursor: pointer;
+}
+
+.sago-sync-desc {
+    margin: 0;
+    font-size: 12px;
+    color: #c8c8d2;
+    line-height: 1.45;
+}
+
+.sago-seg-btn:focus-visible,
+.sago-preset-btn:focus-visible,
+.sago-switch:focus-visible,
+.sago-btn:focus-visible,
+.sago-lang-btn:focus-visible,
+.sago-modal-close:focus-visible,
+.sago-range:focus-visible {
+    outline: 2px solid var(--sago-accent);
+    outline-offset: 2px;
+}

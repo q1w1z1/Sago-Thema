@@ -13,7 +13,7 @@ Write-Host "==================================================" -ForegroundColor
 Write-Host ""
 
 Write-Host "[1/4] Stopping any previous audio-sync process..." -ForegroundColor DarkGray
-Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
+Get-CimInstance Win32_Process -Filter "Name='powershell.exe' OR Name='pwsh.exe'" -ErrorAction SilentlyContinue |
     Where-Object { $_.CommandLine -like '*audio-sync.ps1*' } |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 
