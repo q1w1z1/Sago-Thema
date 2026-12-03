@@ -1,0 +1,44 @@
+name: Verify Audio Sync Bridges
+
+on:
+  push:
+    paths:
+      - "audio-sync-macos.swift"
+      - "install-audio-sync-macos.sh"
+      - "uninstall-audio-sync-macos.sh"
+      - "audio-sync-linux.py"
+      - "install-audio-sync-linux.sh"
+      - "uninstall-audio-sync-linux.sh"
+      - ".github/workflows/check-macos-sync.yml"
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  macos-bridge:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check macOS shell scripts syntax
+        run: |
+          sh -n install-audio-sync-macos.sh
+          sh -n uninstall-audio-sync-macos.sh
+
+      - name: Compile audio-sync-macos.swift
+        run: |
+          xcrun swiftc -O audio-sync-macos.swift -o /tmp/SagoAudioSync
+          chmod +x /tmp/SagoAudioSync
+
+      - name: Run self-check
+        run: /tmp/SagoAudioSync --check
+
+  linux-bridge:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check Linux shell & Python syntax
+        run: |
+          sh -n install-audio-sync-linux.sh
+          sh -n uninstall-audio-sync-linux.sh
+          python3 -m py_compile audio-sync-linux.py

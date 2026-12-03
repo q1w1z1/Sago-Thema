@@ -134,7 +134,7 @@ Sago.Settings = (() => {
             syncModalDesc: "Spotify yeni masaüstü sürümlerinde bulut audio-analysis servisini kapattı. Sadece Spotify sesine kilitlenen gerçek zamanlı patlamalar için işletim sistemine uygun kurulumu kullanabilirsin:",
             syncTabWin: "Windows 10/11 (WASAPI)",
             syncTabLinux: "Linux (PipeWire / Pulse)",
-            syncTabMac: "macOS (BlackHole)",
+            syncTabMac: "macOS 14.2+ (CoreAudio)",
             syncInstallLabel: "Tek Satırlık Sessiz Kurulum & Otomatik Başlatma:",
             syncUninstallLabel: "İstediğin Zaman Kaldırma Komutu:",
             syncCopyInstall: "Kurulum Komutunu Kopyala",
@@ -142,8 +142,7 @@ Sago.Settings = (() => {
             syncUseLoopback: "Tarayıcı Loopback Bağla (Stereo Mix / Monitor)",
             syncNoteWin: "Yönetici (UAC) izni istemez, siyah pencere açmaz, Spotify kapalıyken %0.0 CPU uyku modunda bekler.",
             syncNoteLinux: "Standart Python 3 + pactl/parec ile sadece Spotify sink-input akışını izole dinler (harici pip paketi gerekmez).",
-            syncNoteMac: "macOS'ta BlackHole (2ch) sanal ses aygıtını kurup Multi-Output Device oluşturduktan sonra aşağıdaki 'Tarayıcı Loopback Bağla' butonuna tıklaman yeterlidir.",
-            syncMacSteps: "# 1. Homebrew ile BlackHole kur:\nbrew install blackhole-2ch\n# 2. Audio MIDI Setup -> Multi-Output Device (Hoparlör + BlackHole 2ch)\n# 3. Aşağıdaki 'Tarayıcı Loopback Bağla' butonuna tıkla.",
+            syncNoteMac: "macOS 14.2+ üzerinde sanal sürücü (BlackHole) gerektirmeden sadece Spotify sesini yakalar; Dock ikonu açmaz ve ses tuşlarını bozmaz. İlk kurulumda çıkan 'Sistem Sesi Kaydı' iznine İzin Ver de. (macOS < 14.2 için BlackHole 2ch + aşağıdaki Loopback butonunu kullan.)",
             copiedNotif: "Komut panoya kopyalandı! Terminale yapıştırıp çalıştırabilirsin.",
             copyManualNotif: "Komutu kutudan seçip kopyalayabilirsin."
         },
@@ -235,7 +234,7 @@ Sago.Settings = (() => {
             syncModalDesc: "Spotify deprecated its cloud audio-analysis API on newer clients. Follow the setup for your OS to unlock real-time audio sync:",
             syncTabWin: "Windows 10/11 (WASAPI)",
             syncTabLinux: "Linux (PipeWire / Pulse)",
-            syncTabMac: "macOS (BlackHole)",
+            syncTabMac: "macOS 14.2+ (CoreAudio)",
             syncInstallLabel: "One-Line Silent Install & Auto-Start:",
             syncUninstallLabel: "Uninstall Anytime:",
             syncCopyInstall: "Copy Install Command",
@@ -243,8 +242,7 @@ Sago.Settings = (() => {
             syncUseLoopback: "Use Browser Loopback (Stereo Mix / Monitor)",
             syncNoteWin: "No admin/UAC prompt, zero console window, sleeps at 0.0% CPU when Spotify is closed.",
             syncNoteLinux: "Isolates exclusively Spotify's sink-input via standard Python 3 + pactl/parec (zero pip packages needed).",
-            syncNoteMac: "On macOS, install BlackHole (2ch), create a Multi-Output Device in Audio MIDI Setup, then click 'Use Browser Loopback' below.",
-            syncMacSteps: "# 1. Install BlackHole via Homebrew:\nbrew install blackhole-2ch\n# 2. Audio MIDI Setup -> Multi-Output Device (Speakers + BlackHole 2ch)\n# 3. Click 'Use Browser Loopback' below.",
+            syncNoteMac: "Native CoreAudio Process Tap (macOS 14.2+) captures Spotify only — no BlackHole, no Dock icon, volume keys stay intact. Click Allow on the one-time 'System Audio Recording' prompt. (Older macOS < 14.2: use BlackHole 2ch + Browser Loopback below.)",
             copiedNotif: "Command copied! Paste and run it in your terminal.",
             copyManualNotif: "Select and copy the command from the box above."
         }
@@ -720,26 +718,20 @@ Sago.Settings = (() => {
             ? "irm https://raw.githubusercontent.com/q1w1z1/Sago-Thema/main/install-audio-sync.ps1 | iex"
             : isLinux
                 ? "curl -fsSL https://raw.githubusercontent.com/q1w1z1/Sago-Thema/main/install-audio-sync-linux.sh | sh"
-                : "brew install blackhole-2ch";
+                : "curl -fsSL https://raw.githubusercontent.com/q1w1z1/Sago-Thema/main/install-audio-sync-macos.sh | sh";
         const uninstallCmd = isWin
             ? "irm https://raw.githubusercontent.com/q1w1z1/Sago-Thema/main/uninstall-audio-sync.ps1 | iex"
             : isLinux
                 ? "curl -fsSL https://raw.githubusercontent.com/q1w1z1/Sago-Thema/main/uninstall-audio-sync-linux.sh | sh"
-                : "brew uninstall blackhole-2ch";
+                : "curl -fsSL https://raw.githubusercontent.com/q1w1z1/Sago-Thema/main/uninstall-audio-sync-macos.sh | sh";
 
-        const bodySection = isMac
-            ? `
-                <div class="sago-settings-section">
-                    <span class="sago-setting-label">BlackHole + Loopback</span>
-                    <pre class="sago-code-box">${t("syncMacSteps")}</pre>
-                    <span class="sago-setting-hint">${t("syncNoteMac")}</span>
-                </div>
-            `
-            : `
+        const syncNote = isWin ? t("syncNoteWin") : isLinux ? t("syncNoteLinux") : t("syncNoteMac");
+
+        const bodySection = `
                 <div class="sago-settings-section">
                     <span class="sago-setting-label">${t("syncInstallLabel")}</span>
                     <pre class="sago-code-box">${installCmd}</pre>
-                    <span class="sago-setting-hint">${isWin ? t("syncNoteWin") : t("syncNoteLinux")}</span>
+                    <span class="sago-setting-hint">${syncNote}</span>
                     <div class="sago-divider-thin"></div>
                     <span class="sago-setting-label">${t("syncUninstallLabel")}</span>
                     <pre class="sago-code-box">${uninstallCmd}</pre>
@@ -768,7 +760,7 @@ Sago.Settings = (() => {
             <div class="sago-modal-footer">
                 <button type="button" class="sago-btn" id="sago-sync-loopback-btn">${t("syncUseLoopback")}</button>
                 <div class="sago-footer-btns">
-                    ${isMac ? "" : `<button type="button" class="sago-btn" id="sago-copy-uninstall">${t("syncCopyUninstall")}</button>`}
+                    <button type="button" class="sago-btn" id="sago-copy-uninstall">${t("syncCopyUninstall")}</button>
                     <button type="button" class="sago-btn primary" id="sago-copy-install">${t("syncCopyInstall")}</button>
                 </div>
             </div>

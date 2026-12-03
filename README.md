@@ -7,7 +7,7 @@
 [![Languages](https://img.shields.io/badge/UI-TR%20%7C%20EN-565664?style=flat-square)](#1-minimal-frosted-glass-settings-panel-alt--s)
 [![License: MIT](https://img.shields.io/badge/License-MIT-6e6e7a?style=flat-square)](LICENSE)
 
-A dark, misty, melancholic glassmorphism theme for **Spotify (Spicetify)** inspired by Sagopa Kajmer's nocturnal atmosphere — featuring a **hue-histogram album-adaptive & classic fog palette engine**, **"Night Rain" & street mist atmosphere**, **real-time Spotify-isolated audio explosions (Windows & Linux)**, a **minimal `Alt + S` settings panel (`TR / EN`)**, a **cinematic track-change intro**, and an interactive **`Alt + F` 3D Focus Mode** with **5-line click-to-seek synced lyrics**.
+A dark, misty, melancholic glassmorphism theme for **Spotify (Spicetify)** inspired by Sagopa Kajmer's nocturnal atmosphere — featuring a **hue-histogram album-adaptive & classic fog palette engine**, **"Night Rain" & street mist atmosphere**, **real-time Spotify-isolated audio explosions (Windows, macOS & Linux)**, a **minimal `Alt + S` settings panel (`TR / EN`)**, a **cinematic track-change intro**, and an interactive **`Alt + F` 3D Focus Mode** with **5-line click-to-seek synced lyrics**.
 
 ---
 
@@ -41,8 +41,9 @@ A dark, misty, melancholic glassmorphism theme for **Spotify (Spicetify)** inspi
 ### 3. Real-Time Spotify-Isolated Audio Explosions (`src/visualizer.js` + Bridges)
 - **Zero Fake Sine Waves — 100% Real Audio Sync:**
   - **Windows 10/11 (`audio-sync.ps1`):** Zero-dependency PowerShell + C# **WASAPI Process Loopback** (`VAD\Process_Loopback`) captures **exclusively `Spotify.exe`** — games, YouTube, and Discord never interfere. Runs completely windowless (`~0.1% CPU` playing, `0.0% CPU` sleep when Spotify is closed), auto-reconnects when Spotify restarts, requires no admin/UAC, and restricts localhost origins to Spotify.
+  - **macOS 14.2+ (`audio-sync-macos.swift`):** Native Swift **CoreAudio Process Tap** (`AudioHardwareCreateProcessTap`) captures **exclusively Spotify (`com.spotify.client` + helpers)** — **no BlackHole, no Multi-Output Device, volume keys stay intact, zero Dock icon**, compiled locally on your Mac as a silent `LaunchAgent` speaking the exact same `127.0.0.1:29771` protocol.
   - **Linux (`audio-sync-linux.py`):** Zero-pip Python 3 + `pactl`/`parec --monitor-stream` bridge isolating exclusively Spotify's PipeWire/PulseAudio stream (with optional `numpy` FFT acceleration) using the exact same `127.0.0.1:29771` (`WS` / `SSE` / `HTTP`) protocol.
-  - **macOS & Browser Loopback:** Click **`Loopback`** inside `Alt + F` Focus Mode to bind directly to `BlackHole 2ch`, `Stereo Mix`, or a PipeWire `Monitor` input.
+  - **Browser Loopback Fallback (Older macOS `< 14.2` / Stereo Mix):** Click **`Loopback`** inside `Alt + F` Focus Mode to bind directly to `BlackHole 2ch`, `Stereo Mix`, or a PipeWire `Monitor` input.
   - **Spotify Internal Analysis Fallback:** Automatically uses `Spicetify.getAudioData` whenever available.
 - **Genre-Aware DSP (Rap, EDM, Rock & Classical/Piano):**
   - **Kicks / Sub-Bass:** Concentric shockwave rings, volumetric radial shatter rays, and batched ember bursts.
@@ -106,9 +107,19 @@ Uninstall anytime:
 curl -fsSL https://raw.githubusercontent.com/q1w1z1/Sago-Thema/main/uninstall-audio-sync-linux.sh | sh
 ```
 
-### macOS
-1. Install **BlackHole 2ch** (`brew install blackhole-2ch`) and create a **Multi-Output Device** in **Audio MIDI Setup** (Speakers + BlackHole 2ch).
-2. Press **`Alt + F`** in Spotify and click **`Loopback`** in the bottom-right HUD.
+### macOS 14.2+ (Sonoma / Sequoia — Native CoreAudio Process Tap, Spotify-Only)
+No BlackHole, no Multi-Output Device, no Dock icon, and your Mac volume keys keep working normally:
+```sh
+curl -fsSL https://raw.githubusercontent.com/q1w1z1/Sago-Thema/main/install-audio-sync-macos.sh | sh
+```
+Uninstall anytime:
+```sh
+curl -fsSL https://raw.githubusercontent.com/q1w1z1/Sago-Thema/main/uninstall-audio-sync-macos.sh | sh
+```
+> **First-Time Permission (macOS Privacy):**
+> - During install, macOS will ask once to allow **`SagoAudioSync`** to access **System Audio Recording** — click **Allow** (requires Apple Command Line Tools / `swiftc`; the installer will prompt `xcode-select --install` automatically if missing).
+> - If bass stays flat while Spotify is playing, check **System Settings → Privacy & Security → Screen & System Audio Recording → System Audio Recording Only** and toggle **`SagoAudioSync`** on — the bridge auto-recovers within seconds.
+> - **Older macOS (`< 14.2` Ventura or earlier):** Install **BlackHole 2ch** (`brew install blackhole-2ch`), create a **Multi-Output Device** in **Audio MIDI Setup** (Speakers + BlackHole 2ch), then press **`Alt + F`** in Spotify and click **`Loopback`**.
 
 ---
 
@@ -159,12 +170,12 @@ Have an idea for a new feature, spotted something missing, or ran into a bug? **
 
 ## Türkçe
 
-Sagopa Kajmer'in karanlık, sisli ve yağmurlu gece atmosferinden ilham alan; **albüm kapağına uyumlu ve klasik sis paletli**, **"Gece Yağmuru" & sokak sisli**, **gerçek zamanlı ve sadece Spotify'a izole patlamalı ses senkronlu (Windows & Linux)**, **`Alt + S` minimal ayarlar panelli (`TR / EN`)**, **sinematik şarkı geçişli** ve **5 satırlı tıklanabilir sözlü `Alt + F` 3D Odak Modlu** **Spicetify** teması.
+Sagopa Kajmer'in karanlık, sisli ve yağmurlu gece atmosferinden ilham alan; **albüm kapağına uyumlu ve klasik sis paletli**, **"Gece Yağmuru" & sokak sisli**, **gerçek zamanlı ve sadece Spotify'a izole patlamalı ses senkronlu (Windows, macOS & Linux)**, **`Alt + S` minimal ayarlar panelli (`TR / EN`)**, **sinematik şarkı geçişli** ve **5 satırlı tıklanabilir sözlü `Alt + F` 3D Odak Modlu** **Spicetify** teması.
 
 ### Özellikler
 - **Minimal Sisli Cam Ayarlar Paneli (`Alt + S` veya Üst Bar Butonu):** Hem ana ekranda hem `Alt + F` Odak Modu üzerinde canlı önizlemeyle açılır; canlı **`TR | EN`** dil geçişi, **`Patates PC / Dengeli / Sinematik`** performans profilleri, canlı **`0–28px`** cam bulanıklığı, **Albüm Kapağına Uyumlu** (hue-histogram) veya **4 Sabit Klasik Sago Paleti** (*Pesimist Gri-Siyah*, *Gece Sisi Arduvaz*, *Soluk Kehribar & Kül*, *Bordo Gölge*), patlama/yağmur şiddeti, `Track Intro` süresi (`2.5s–7.0s`), `Intro Önizle` ve canlı `FPS / ms / dB` telemetri satırı sunar.
 - **"Gece Yağmuru" & Sokak Sisi (`G`):** Ek `<canvas>` açmadan mevcut motor içinde 2 toplu çizim çağrısıyla çalışan çift derinlikli eğimli yağmur çizgileri, ıslak zemin su halkaları ve süzülen alçak sokak sisi. Canlı bass vuruşlarında hafifçe titrer; `Bass Theme` kapalıyken de tek başına sakin gece yağmuru olarak çalışır.
-- **Gerçek Zamanlı & Spotify'a İzole Ses Motoru:** Sahte sinüs dalgası olmadan Windows'ta **WASAPI Process Loopback** (`audio-sync.ps1`), Linux'ta saf Python 3 + `pactl`/`parec` (`audio-sync-linux.py`), macOS'ta ise **BlackHole + Loopback** desteği sunar. Spotify kapalıyken `%0.0 CPU` uykuda bekler, açılınca otomatik bağlanır ve yerel `127.0.0.1:29771` köprüsü yalnızca Spotify kökenlerine izin verir.
+- **Gerçek Zamanlı & Spotify'a İzole Ses Motoru:** Sahte sinüs dalgası olmadan Windows'ta **WASAPI Process Loopback** (`audio-sync.ps1`), macOS 14.2+'da yerel Swift **CoreAudio Process Tap** (`audio-sync-macos.swift` — BlackHole gerektirmez, ses tuşlarını bozmaz), Linux'ta saf Python 3 + `pactl`/`parec` (`audio-sync-linux.py`) desteği sunar. Spotify kapalıyken `%0.0 CPU` uykuda bekler, açılınca otomatik bağlanır ve yerel `127.0.0.1:29771` köprüsü yalnızca Spotify kökenlerine izin verir.
 - **`Alt + F` 3D Odak Modu & Tıklanabilir Sözler:**
   - **5 satırlık kayar ve tıklanınca o saniyeye saran sözler** (uzun dizeler `...` ile kesilmez, fare tekerleği ile kıtalara göz atılabilir; gizlilik için yalnızca Odak Modu açıkken yüklenir).
   - **Beğen (`♥`), Karıştır (`Shuffle`), Tekrarla (`Kapalı / Tümü / Tek`), Sessiz (`Mute`) ve Ses Çubuğu** (ses kutusu üzerinde fare tekerleği ile `±%5` kontrol).
@@ -204,7 +215,15 @@ spicetify apply
   ```sh
   curl -fsSL https://raw.githubusercontent.com/q1w1z1/Sago-Thema/main/uninstall-audio-sync-linux.sh | sh
   ```
-- **macOS:** `brew install blackhole-2ch` ile BlackHole kurup Audio MIDI Setup'ta Multi-Output Device oluşturduktan sonra `Alt + F` içinde **`Loopback`** butonuna tıklayabilirsin.
+- **macOS 14.2+ (Sonoma / Sequoia — CoreAudio Process Tap, BlackHole gerektirmez, ses tuşları bozulmaz, Dock ikonu açmaz):**
+  ```sh
+  curl -fsSL https://raw.githubusercontent.com/q1w1z1/Sago-Thema/main/install-audio-sync-macos.sh | sh
+  ```
+  Kaldırmak için:
+  ```sh
+  curl -fsSL https://raw.githubusercontent.com/q1w1z1/Sago-Thema/main/uninstall-audio-sync-macos.sh | sh
+  ```
+  *(Kurulum sırasında çıkan **Sistem Sesi Kaydı** iznine **İzin Ver** de; ses tepkisi gelmezse **Sistem Ayarları → Gizlilik ve Güvenlik → Ekran ve Sistem Sesi Kaydı → Yalnızca Sistem Sesi Kaydı** altından `SagoAudioSync`'i aç. Daha eski macOS `< 14.2` sürümlerinde `brew install blackhole-2ch` + Multi-Output Device + `Alt + F` içinde `Loopback` kullanabilirsin.)*
 
 ### Klavye Kısayolları
 
